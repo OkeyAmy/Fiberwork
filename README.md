@@ -13,6 +13,19 @@ Here is how a shop uses it:
 
 ---
 
+## Vision Fit: Where FiberPay Sits
+
+FiberPay is a **managed merchant-payment product built on Fiber's open payment and swap primitives**, not a replacement for the Fiber network or CKB itself.
+
+- **Layered verification:** Payments settle off-chain in Fiber channels, while ownership of merchant withdrawal destinations stays on CKB lock scripts. FiberPay's append-only ledger records state only after verifying a real Fiber invoice; it is an application record backed by CKB/Fiber state.
+- **Payment and swap as the two primitives:** A Fiber checkout is a pure payment (`0%` collection fee). A Lightning checkout is a cross-chain swap (shared-hash LND hold invoice + Fiber hold invoice) and is the only place FiberPay earns a spread (`0.3%`–`0.5%`, default `0.4%`).
+- **Multi-asset settlement:** Assets are identified by CKB UDT `type_script` (`CKB`, `RUSD`, `USDI`, or any UDT an operator whitelists via `POST /api/assets`). A diaspora buyer can pay in Bitcoin Lightning while the merchant is credited in `RUSD`.
+- **Replaceable infrastructure:** `fiber-hub` is a standard `fnn` node. An operator can self-host it and point FiberPay at it via `FIBER_RPC_URL`; merchants sign in with their own wallets and the server never holds merchant withdrawal keys.
+
+**Honest boundary:** today FiberPay runs a single operator hub and swap coordinator — a managed deployment on Fiber, not a permissionless multi-operator routing or swap market. Upstream Fiber's native CCH currently demonstrates 1:1 wrapped-BTC swaps, so the active Lightning rail uses the shared-hash LND hold-invoice + Fiber hold-invoice flow instead of `FNN_CCH`. Multi-operator routing, native multi-asset CCH negotiation, RGB++ swap negotiation, a production mobile UI, and a live VASP off-ramp remain roadmap items (see [Known Limitations & Roadmap](#known-limitations--roadmap)).
+
+---
+
 ## How FiberPay Uses Fiber
 
 FiberPay runs on top of the Nervos Fiber Network (`nervos/fiber:0.11.0-rc2`) and treats Fiber as the real payment rail:
