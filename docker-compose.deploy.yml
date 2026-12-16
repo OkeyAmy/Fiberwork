@@ -1,0 +1,78 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fiberpay}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fiberpay}
+      POSTGRES_DB: ${POSTGRES_DB:-fiberpay}
+    volumes:
+      - fiberpay_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fiberpay} -d ${POSTGRES_DB:-fiberpay}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  fiber-hub:
+    # v0.11.0-rc2 is a devnet/testnet release candidate (V2 channels only; override FIBER_IMAGE for mainnet GA).
+    image: ${FIBER_IMAGE:-nervos/fiber:0.11.0-rc2}
+    restart: unless-stopped
+    ports:
+      - "8228:8228"
+    environment:
+      FIBER_SECRET_KEY_PASSWORD: ${FIBER_SECRET_KEY_PASSWORD:-change-me-fiber-key-password}
+      FIBER_CONFIG_TEMPLATE: /etc/fiber/config.testnet.yml
+      FIBER_ANNOUNCED_NODE_NAME: ${FIBER_ANNOUNCED_NODE_NAME:-fiberpay-merchant-hub}
+      FIBER_CKB_KEY_HEX: ${FIBER_CKB_KEY_HEX:-}
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - ./infra/fiber/config.testnet.yml:/etc/fiber/config.testnet.yml:ro
+      - ./infra/fiber/entrypoint.sh:/usr/local/bin/fiberpay-entrypoint.sh:ro
+      - fiberpay_fiber_data:/fiber
+    entrypoint: ["/usr/bin/tini", "--", "/usr/local/bin/fiberpay-entrypoint.sh"]
+    healthcheck:
+      test: ["CMD-SHELL", "IP=$$(hostname -i | awk '{print $$1}'); fnn-cli -u \"http://$${IP}:8227\" -o json info node_info >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 10s
+
+  fiberpay-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      fiber-hub:
+        condition: service_healthy
+    ports:
+      - "${PORT:-3001}:3001"
+    environment:
+      HOST: "::"
+      PORT: 3001
+      APP_ORIGIN: ${APP_ORIGIN:-}
+      TRUST_PROXY: ${TRUST_PROXY:-true}
+      DATABASE_URL: ${DATABASE_URL:-postgres://fiberpay:fiberpay@postgres:5432/fiberpay}
+      DATABASE_SSL: ${DATABASE_SSL:-false}
+      CKB_NETWORK: ${CKB_NETWORK:-testnet}
+      FIBER_NETWORK: ${FIBER_NETWORK:-testnet}
+      CKB_RPC_URL: ${CKB_RPC_URL:-https://testnet.ckb.dev/rpc}
+      FIBER_RPC_URL: ${FIBER_RPC_URL:-http://fiber-hub:8227}
+      FIBER_RPC_TOKEN: ${FIBER_RPC_TOKEN:-}
+      FIBER_CURRENCY: ${FIBER_CURRENCY:-Fibt}
+      CKB_PAYOUT_PRIVATE_KEY: ${CKB_PAYOUT_PRIVATE_KEY:-}
+      LND_HUB_REST_URL: ${LND_HUB_REST_URL:-}
+      LND_CUSTOMER_REST_URL: ${LND_CUSTOMER_REST_URL:-}
+      LND_MACAROON_HEX: ${LND_MACAROON_HEX:-}
+      SWAP_PREIMAGE_SECRET: ${SWAP_PREIMAGE_SECRET:-}
+      LIGHTNING_SWAP_SPREAD_BPS: ${LIGHTNING_SWAP_SPREAD_BPS:-40}
+      VASP_API_URL: ${VASP_API_URL:-}
+      VASP_API_KEY: ${VASP_API_KEY:-}
+
+volumes:
+  fiberpay_pg_data:
+  fiberpay_fiber_data:

@@ -1,0 +1,214 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fiberpay}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fiberpay}
+      POSTGRES_DB: ${POSTGRES_DB:-fiberpay}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fiberpay} -d ${POSTGRES_DB:-fiberpay}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  ckb-devnet:
+    image: nervos/ckb:v0.210.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8114:8114"
+    volumes:
+      - ./ckb/dev.toml:/etc/ckb/dev.toml:ro
+      - ./ckb/contracts:/ckb/contracts:ro
+      - ./ckb/entrypoint.sh:/usr/local/bin/ckb-devnet-entrypoint.sh:ro
+      - ckb_devnet_data:/var/lib/ckb
+    entrypoint: ["/usr/local/bin/ckb-devnet-entrypoint.sh"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "perl",
+          "-MIO::Socket::INET",
+          "-e",
+          "my $$s=IO::Socket::INET->new('127.0.0.1:8114') or exit 1; my $$b=q({\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"get_tip_block_number\",\"params\":[]}); print $$s \"POST / HTTP/1.1\\r\\nHost:127.0.0.1:8114\\r\\nContent-Type:application/json\\r\\nContent-Length:\".length($$b).\"\\r\\nConnection:close\\r\\n\\r\\n\".$$b; local $$/; exit(<$$s>=~/\"result\"/?0:1)"
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 5s
+
+  fiber-hub:
+    image: nervos/fiber:0.11.0-rc2
+    restart: unless-stopped
+    depends_on:
+      ckb-devnet:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8227:8227"
+      - "8228:8228"
+    environment:
+      FIBER_SECRET_KEY_PASSWORD: ${FIBER_SECRET_KEY_PASSWORD:-fiberpay-devnet-pw}
+      FIBER_CONFIG_TEMPLATE: /etc/fiber/config.devnet.yml
+      FIBER_ANNOUNCED_NODE_NAME: fiberpay-platform-hub
+      FIBER_CKB_KEY_HEX: ${FIBER_HUB_CKB_KEY:-1f3a6d8e4b2c9057a1d4f7b8e2c50963a8e1d4f7b0c3659281e4a7d0c3f6b912}
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - ./fiber/config.devnet.yml:/etc/fiber/config.devnet.yml:ro
+      - ./fiber/entrypoint.sh:/usr/local/bin/fiberpay-entrypoint.sh:ro
+      - ./ckb/dev.toml:/etc/fiber/dev.toml:ro
+      - ./ckb/contracts:/ckb/contracts:ro
+      - fiber_hub_data:/fiber
+    entrypoint: ["/usr/bin/tini", "--", "/usr/local/bin/fiberpay-entrypoint.sh"]
+    healthcheck:
+      test: ["CMD-SHELL", "IP=$$(hostname -i | awk '{print $$1}'); fnn-cli -u \"http://$${IP}:8227\" -o json info node_info >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+
+  fiber-payer:
+    image: nervos/fiber:0.11.0-rc2
+    restart: unless-stopped
+    depends_on:
+      ckb-devnet:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8237:8227"
+      - "8238:8228"
+    environment:
+      FIBER_SECRET_KEY_PASSWORD: ${FIBER_SECRET_KEY_PASSWORD:-fiberpay-devnet-pw}
+      FIBER_CONFIG_TEMPLATE: /etc/fiber/config.devnet.yml
+      FIBER_ANNOUNCED_NODE_NAME: fiberpay-customer-wallet
+      FIBER_CKB_KEY_HEX: ${FIBER_PAYER_CKB_KEY:-9b2e5d8a1c4f7036e9a2d5b8c1f4073a6d9c2f5b8e1a4073d6c9f2b5e8a13470}
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - ./fiber/config.devnet.yml:/etc/fiber/config.devnet.yml:ro
+      - ./fiber/entrypoint.sh:/usr/local/bin/fiberpay-entrypoint.sh:ro
+      - ./ckb/dev.toml:/etc/fiber/dev.toml:ro
+      - ./ckb/contracts:/ckb/contracts:ro
+      - fiber_payer_data:/fiber
+    entrypoint: ["/usr/bin/tini", "--", "/usr/local/bin/fiberpay-entrypoint.sh"]
+    healthcheck:
+      test: ["CMD-SHELL", "IP=$$(hostname -i | awk '{print $$1}'); fnn-cli -u \"http://$${IP}:8227\" -o json info node_info >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+
+  bitcoind:
+    image: polarlightning/bitcoind:28.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18443:18443"
+    command:
+      - bitcoind
+      - -regtest
+      - -server=1
+      - -txindex=1
+      - -rpcuser=btc
+      - -rpcpassword=btc
+      - -rpcallowip=0.0.0.0/0
+      - -rpcbind=0.0.0.0
+      - -zmqpubrawblock=tcp://0.0.0.0:28332
+      - -zmqpubrawtx=tcp://0.0.0.0:28333
+      - -fallbackfee=0.0002
+      - -minrelaytxfee=0.00001
+    volumes:
+      - bitcoind_data:/home/bitcoin/.bitcoin
+    healthcheck:
+      test: ["CMD", "bitcoin-cli", "-regtest", "-rpcuser=btc", "-rpcpassword=btc", "getblockchaininfo"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 5s
+
+  lnd-hub:
+    image: polarlightning/lnd:0.19.3-beta
+    restart: unless-stopped
+    depends_on:
+      bitcoind:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18080:8080"
+      - "127.0.0.1:10009:10009"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        IP=$$(hostname -i | awk '{print $$1}')
+        exec /entrypoint.sh lnd \
+          --bitcoin.active \
+          --bitcoin.regtest \
+          --bitcoin.node=bitcoind \
+          --bitcoind.rpchost=bitcoind:18443 \
+          --bitcoind.rpcuser=btc \
+          --bitcoind.rpcpass=btc \
+          --bitcoind.zmqpubrawblock=tcp://bitcoind:28332 \
+          --bitcoind.zmqpubrawtx=tcp://bitcoind:28333 \
+          --rpclisten=$${IP}:10009 \
+          --restlisten=$${IP}:8080 \
+          --listen=0.0.0.0:9735 \
+          --no-macaroons \
+          --no-rest-tls \
+          --noseedbackup \
+          --alias=fiberpay-lnd-hub \
+          --tlsextradomain=lnd-hub
+    volumes:
+      - lnd_hub_data:/home/lnd/.lnd
+    healthcheck:
+      test: ["CMD-SHELL", "IP=$$(hostname -i | awk '{print $$1}'); curl -fsS http://$${IP}:8080/v1/getinfo >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  lnd-customer:
+    image: polarlightning/lnd:0.19.3-beta
+    restart: unless-stopped
+    depends_on:
+      bitcoind:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18082:8080"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        IP=$$(hostname -i | awk '{print $$1}')
+        exec /entrypoint.sh lnd \
+          --bitcoin.active \
+          --bitcoin.regtest \
+          --bitcoin.node=bitcoind \
+          --bitcoind.rpchost=bitcoind:18443 \
+          --bitcoind.rpcuser=btc \
+          --bitcoind.rpcpass=btc \
+          --bitcoind.zmqpubrawblock=tcp://bitcoind:28332 \
+          --bitcoind.zmqpubrawtx=tcp://bitcoind:28333 \
+          --rpclisten=$${IP}:10009 \
+          --restlisten=$${IP}:8080 \
+          --listen=0.0.0.0:9735 \
+          --no-macaroons \
+          --no-rest-tls \
+          --noseedbackup \
+          --alias=fiberpay-lnd-customer \
+          --tlsextradomain=lnd-customer
+    volumes:
+      - lnd_customer_data:/home/lnd/.lnd
+    healthcheck:
+      test: ["CMD-SHELL", "IP=$$(hostname -i | awk '{print $$1}'); curl -fsS http://$${IP}:8080/v1/getinfo >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+volumes:
+  postgres_data:
+  ckb_devnet_data:
+  fiber_hub_data:
+  fiber_payer_data:
+  bitcoind_data:
+  lnd_hub_data:
+  lnd_customer_data:

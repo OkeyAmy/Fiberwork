@@ -1,0 +1,1076 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FiberPay — 0% Fiber POS, Payment Links &amp; Lightning Checkout</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <div id="file-protocol-warning" class="file-warning-banner hidden">
+        You opened this page via <code>file://</code>. Start the FiberPay API server and open
+        <a href="http://localhost:3001">http://localhost:3001</a> so wallet connections, live Fiber
+        invoices, and browser WASM work properly.
+      </div>
+      <header class="topbar">
+        <div class="brand-group">
+          <div class="brand-logo" aria-hidden="true">F</div>
+          <div>
+            <div class="brand-title">FiberPay</div>
+            <div class="brand-subtitle">
+              0% Fiber POS · 0.4% Lightning Swap · Native Mobile App Pending
+            </div>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <div id="role-switcher" class="segmented segmented-dark" aria-label="Workspace View">
+            <button type="button" class="seg-btn active" data-view-role="MERCHANT">
+              Business
+            </button>
+            <button type="button" class="seg-btn" data-view-role="CUSTOMER">
+              Customer
+            </button>
+          </div>
+          <div id="active-shop-pill" class="shop-pill">No Shop Selected</div>
+          <button id="btn-wallet-modal" type="button" class="wallet-pill">
+            <span id="wallet-pill-dot" class="status-dot dot-pending"></span>
+            <span id="wallet-pill-label">Connect Wallet</span>
+          </button>
+          <button
+            id="btn-network-drawer"
+            type="button"
+            class="btn-network"
+            aria-expanded="false"
+            aria-controls="network-drawer"
+          >
+            <span id="health-dot" class="status-dot dot-pending"></span>
+            <span>Network</span>
+          </button>
+        </div>
+      </header>
+
+      <section id="network-drawer" class="network-drawer hidden" aria-label="Network Hub Status">
+        <div class="drawer-header">
+          <div>
+            <strong>Live Network Hub Status</strong>
+            <span id="network-modes-badge" class="badge badge-neutral">Checking...</span>
+          </div>
+          <div class="drawer-header-actions">
+            <button id="btn-refresh-network" type="button" class="btn btn-sm btn-ghost">Refresh</button>
+            <button id="btn-close-network" type="button" class="btn btn-sm btn-ghost">Close</button>
+          </div>
+        </div>
+        <div id="network-nodes-grid" class="nodes-grid"></div>
+        <div class="assets-bar">
+          <div class="assets-bar-head">
+            <span class="muted-label">Whitelisted Settlement Assets</span>
+            <button id="btn-toggle-asset-form" type="button" class="btn btn-xs btn-ghost">
+              + Whitelist UDT
+            </button>
+          </div>
+          <div id="whitelisted-assets-list" class="chips-row"></div>
+          <form id="whitelist-asset-form" class="mini-form hidden">
+            <div class="form-grid-2">
+              <label class="field">
+                <span>Symbol</span>
+                <input id="asset-symbol" type="text" placeholder="e.g. CNGN" required />
+              </label>
+              <label class="field">
+                <span>Name</span>
+                <input id="asset-name" type="text" placeholder="e.g. Compliant cNGN" required />
+              </label>
+              <label class="field">
+                <span>Decimals</span>
+                <input id="asset-decimals" type="number" min="0" max="18" value="8" required />
+              </label>
+              <label class="field">
+                <span>Hash Type</span>
+                <select id="asset-hash-type">
+                  <option value="data2">data2</option>
+                  <option value="type">type</option>
+                  <option value="data1">data1</option>
+                  <option value="data">data</option>
+                </select>
+              </label>
+            </div>
+            <label class="field">
+              <span>Code Hash (32-byte 0x...)</span>
+              <input id="asset-code-hash" type="text" placeholder="0x..." required />
+            </label>
+            <label class="field">
+              <span>Args (0x...)</span>
+              <input id="asset-args" type="text" placeholder="0x..." required />
+            </label>
+            <div class="form-actions">
+              <button type="submit" class="btn btn-sm btn-primary">Register UDT Script</button>
+            </div>
+            <div id="asset-form-feedback" class="feedback-line"></div>
+          </form>
+        </div>
+      </section>
+
+      <nav class="tabbar tabbar-5" role="tablist" aria-label="FiberPay Screens">
+        <button type="button" class="tab-btn active" data-screen="onboarding" role="tab">
+          1. Account &amp; Shop
+        </button>
+        <button type="button" class="tab-btn" data-screen="links" role="tab">
+          2. Links &amp; QR
+        </button>
+        <button type="button" class="tab-btn" data-screen="pos" role="tab">
+          3. Counter POS
+        </button>
+        <button type="button" class="tab-btn" data-screen="checkout" role="tab">
+          4. Customer Pay
+        </button>
+        <button type="button" class="tab-btn" data-screen="ledger" role="tab">
+          5. Ledger &amp; Payout
+        </button>
+      </nav>
+
+      <main class="screens-container">
+        <!-- SCREEN 1: WALLET-FIRST SIGN IN, OPTIONAL EMAIL & SHOP SETUP -->
+        <section id="screen-onboarding" class="screen active" aria-label="Account and Shop Setup">
+          <div id="auth-logged-out-card" class="card">
+            <div class="card-head">
+              <h2>Wallet Sign In &amp; Shop Setup</h2>
+              <div class="segmented" id="auth-mode-toggle">
+                <button type="button" class="seg-btn active" data-auth-mode="wallet">
+                  Connect Wallet
+                </button>
+                <button type="button" class="seg-btn" data-auth-mode="signup">Email Sign Up</button>
+                <button type="button" class="seg-btn" data-auth-mode="login">Email Sign In</button>
+              </div>
+            </div>
+            <p class="hint">
+              Sign in directly with MetaMask (CKB OmniLock) or any CKB wallet—no email needed.
+              Optionally enter a shop name to generate an open-amount Store Counter QR right away.
+            </p>
+
+            <div id="auth-wallet-panel" class="stack">
+              <div class="form-grid-2">
+                <label class="field">
+                  <span>Shop Name (Optional — creates open-amount Store QR)</span>
+                  <input
+                    id="wallet-signin-shop-name"
+                    type="text"
+                    placeholder="e.g. Mama Nkechi Provisions"
+                  />
+                </label>
+                <label class="field">
+                  <span>Shop Category</span>
+                  <select id="wallet-signin-category">
+                    <option value="General Retail">General Retail</option>
+                    <option value="Groceries & Provisions">Groceries &amp; Provisions</option>
+                    <option value="Restaurant & Food">Restaurant &amp; Food</option>
+                    <option value="Pharmacy & Health">Pharmacy &amp; Health</option>
+                    <option value="Fashion & Retail">Fashion &amp; Retail</option>
+                    <option value="Electronics">Electronics</option>
+                    <option value="Digital Services">Digital Services</option>
+                  </select>
+                </label>
+              </div>
+              <button id="btn-wallet-signin-open" type="button" class="btn btn-primary btn-block">
+                Connect MetaMask / CKB Wallet to Sign In
+              </button>
+              <div id="wallet-signin-feedback" class="feedback-line"></div>
+            </div>
+
+            <form id="auth-signup-form" class="stack hidden">
+              <div class="form-grid-2">
+                <label class="field">
+                  <span>Email Address</span>
+                  <input id="auth-signup-email" type="email" placeholder="owner@shop.ng" required />
+                </label>
+                <label class="field">
+                  <span>Password (8+ chars)</span>
+                  <input
+                    id="auth-signup-password"
+                    type="password"
+                    minlength="8"
+                    placeholder="At least 8 characters"
+                    required
+                  />
+                </label>
+              </div>
+              <div class="form-grid-2">
+                <label class="field">
+                  <span>Account Type</span>
+                  <select id="auth-signup-role">
+                    <option value="BOTH">Business Owner &amp; Customer</option>
+                    <option value="MERCHANT">Business Owner</option>
+                    <option value="CUSTOMER">Customer</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Display Name (Optional)</span>
+                  <input id="auth-signup-name" type="text" placeholder="e.g. Kemi Adebayo" />
+                </label>
+              </div>
+              <div id="auth-signup-shop-fields" class="form-grid-2">
+                <label class="field">
+                  <span>Shop Name</span>
+                  <input
+                    id="auth-signup-shop-name"
+                    type="text"
+                    placeholder="e.g. Mama Nkechi Provisions"
+                  />
+                </label>
+                <label class="field">
+                  <span>Shop Category</span>
+                  <select id="auth-signup-category">
+                    <option value="General Retail">General Retail</option>
+                    <option value="Groceries & Provisions">Groceries &amp; Provisions</option>
+                    <option value="Restaurant & Food">Restaurant &amp; Food</option>
+                    <option value="Pharmacy & Health">Pharmacy &amp; Health</option>
+                    <option value="Fashion & Retail">Fashion &amp; Retail</option>
+                    <option value="Electronics">Electronics</option>
+                    <option value="Digital Services">Digital Services</option>
+                  </select>
+                </label>
+              </div>
+              <button type="submit" class="btn btn-primary btn-block">
+                Create Account
+              </button>
+              <div id="auth-signup-feedback" class="feedback-line"></div>
+            </form>
+
+            <form id="auth-login-form" class="stack hidden">
+              <div class="form-grid-2">
+                <label class="field">
+                  <span>Email Address</span>
+                  <input id="auth-login-email" type="email" placeholder="owner@shop.ng" required />
+                </label>
+                <label class="field">
+                  <span>Password</span>
+                  <input id="auth-login-password" type="password" placeholder="Password" required />
+                </label>
+              </div>
+              <button type="submit" class="btn btn-primary btn-block">Sign In with Email</button>
+              <div id="auth-login-feedback" class="feedback-line"></div>
+            </form>
+          </div>
+
+          <div id="auth-account-card" class="card hidden">
+            <div class="card-head">
+              <div>
+                <h2 id="account-email-title">Signed In</h2>
+                <div class="hint" id="account-role-subtitle">Account</div>
+              </div>
+              <button id="btn-auth-logout" type="button" class="btn btn-xs btn-ghost">Sign Out</button>
+            </div>
+            <div id="account-wallet-box" class="summary-box"></div>
+            <div class="stack mt-sm">
+              <div class="row-gap">
+                <button id="btn-account-connect-wallet" type="button" class="btn btn-primary grow">
+                  Connect Wallet (MetaMask / CKB)
+                </button>
+                <button id="btn-copy-user-wallet" type="button" class="btn btn-secondary">
+                  Copy Address
+                </button>
+                <button id="btn-account-disconnect-wallet" type="button" class="btn btn-ghost hidden">
+                  Disconnect
+                </button>
+              </div>
+              <form id="connect-external-wallet-form" class="copy-row">
+                <input
+                  id="external-wallet-input"
+                  type="text"
+                  placeholder="Or paste CKB wallet address (ckt1... / ckb1...)"
+                />
+                <button type="submit" class="btn btn-sm btn-secondary">Link Address</button>
+              </form>
+              <div id="account-wallet-feedback" class="feedback-line"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>Active Shop</h2>
+              <button id="btn-refresh-merchants" type="button" class="btn btn-xs btn-ghost">
+                Reload
+              </button>
+            </div>
+            <label class="field">
+              <span>Select Registered Shop</span>
+              <select id="merchant-select"></select>
+            </label>
+            <div id="active-merchant-summary" class="summary-box hidden"></div>
+            <div id="active-merchant-actions" class="row-gap hidden mt-sm">
+              <button id="btn-goto-links" type="button" class="btn btn-primary grow">
+                Payment Links &amp; QR
+              </button>
+              <button id="btn-goto-pos" type="button" class="btn btn-secondary">
+                Counter POS
+              </button>
+              <button id="btn-goto-ledger" type="button" class="btn btn-secondary">
+                Ledger &amp; Payout
+              </button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>Register New Shop</h2>
+              <span class="badge badge-neutral">Shop Name Only</span>
+            </div>
+            <p class="hint">
+              Enter your shop name to start collecting via POS, Payment Links, or QR. Bank
+              account details are entered only when you withdraw.
+            </p>
+            <form id="register-merchant-form" class="stack">
+              <label class="field">
+                <span>Shop Name</span>
+                <input
+                  id="reg-business-name"
+                  type="text"
+                  placeholder="e.g. Mama Nkechi Provisions"
+                  required
+                />
+              </label>
+              <label class="field">
+                <span>Business Category (Optional)</span>
+                <select id="reg-category">
+                  <option value="General Retail">General Retail</option>
+                  <option value="Groceries & Provisions">Groceries &amp; Provisions</option>
+                  <option value="Restaurant & Food">Restaurant &amp; Food</option>
+                  <option value="Pharmacy & Health">Pharmacy &amp; Health</option>
+                  <option value="Fashion & Retail">Fashion &amp; Retail</option>
+                  <option value="Electronics">Electronics</option>
+                  <option value="Digital Services">Digital Services</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>CKB Wallet Address (Optional now, required before withdrawing)</span>
+                <input
+                  id="reg-wallet-address"
+                  type="text"
+                  placeholder="ckt1qzda0cr08m85... or connect after signup"
+                />
+              </label>
+              <button type="submit" class="btn btn-primary btn-lg btn-block">
+                Create Shop
+              </button>
+              <div id="register-merchant-feedback" class="feedback-line"></div>
+            </form>
+          </div>
+
+          <div id="edit-profile-card" class="card hidden">
+            <div class="card-head">
+              <h2>Connect Wallet or Update Shop Payout Defaults</h2>
+            </div>
+            <form id="update-profile-form" class="stack">
+              <label class="field">
+                <span>CKB Wallet Address (Required before withdrawal)</span>
+                <input id="edit-wallet-address" type="text" placeholder="ckt1..." />
+              </label>
+              <div class="divider-label">Default Bank Info (Optional — can also enter at withdrawal)</div>
+              <label class="field">
+                <span>Select Bank</span>
+                <select id="edit-bank-code">
+                  <option value="">-- Optional: Select Bank --</option>
+                </select>
+              </label>
+              <div class="form-grid-2">
+                <label class="field">
+                  <span>Account Number (10 digits)</span>
+                  <input
+                    id="edit-bank-account"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="10"
+                    placeholder="0123456789"
+                  />
+                </label>
+                <label class="field">
+                  <span>Account Holder Name</span>
+                  <input id="edit-bank-name" type="text" placeholder="Account holder name" />
+                </label>
+              </div>
+              <button type="submit" class="btn btn-secondary btn-block">
+                Save Shop Payout Profile
+              </button>
+              <div id="update-profile-feedback" class="feedback-line"></div>
+            </form>
+          </div>
+        </section>
+
+        <!-- SCREEN 2: REUSABLE PAYMENT LINKS, PRINTABLE COUNTER QR & CHECKOUT SDK -->
+        <section id="screen-links" class="screen" aria-label="Payment Links and Printable QR">
+          <div id="links-no-merchant" class="card empty-guard hidden">
+            <h3>Select or Create a Shop First</h3>
+            <p class="hint">Create a shop in Account &amp; Shop before publishing payment links.</p>
+            <button id="btn-links-goto-setup" type="button" class="btn btn-primary">
+              Go to Account &amp; Shop
+            </button>
+          </div>
+
+          <div id="links-content" class="stack">
+            <div class="card">
+              <div class="card-head">
+                <h2>Store Counter QR (Any Amount — No Balance Needed)</h2>
+                <span class="badge badge-paid">Open Amount</span>
+              </div>
+              <p class="hint">
+                Print or share one permanent QR (<code>/s/&lt;slug&gt;</code>) for your counter or
+                website. Customers scan and send any amount for what they purchased—no preset balance
+                required.
+              </p>
+              <div id="store-qr-preview-box"></div>
+              <button id="btn-create-store-qr" type="button" class="btn btn-primary mt-sm hidden">
+                Create Store Counter QR (Open Amount)
+              </button>
+              <div id="store-qr-feedback" class="feedback-line"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h2>Create Custom Payment Link</h2>
+                <span class="badge badge-neutral">Open or Fixed</span>
+              </div>
+              <p class="hint">
+                Generate additional open-amount store links or fixed-price item links at
+                <code>/s/&lt;slug&gt;</code>.
+              </p>
+              <form id="create-link-form" class="stack">
+                <div class="form-grid-2">
+                  <label class="field">
+                    <span>Link Title</span>
+                    <input id="link-title" type="text" placeholder="e.g. Store Counter Pay" required />
+                  </label>
+                  <div>
+                    <span class="muted-label">Pricing Mode</span>
+                    <div id="link-amount-mode-toggle" class="segmented full">
+                      <button type="button" class="seg-btn active" data-amount-mode="OPEN">
+                        Any Amount (Store QR)
+                      </button>
+                      <button type="button" class="seg-btn" data-amount-mode="FIXED">
+                        Fixed NGN Price
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <label id="link-fixed-amount-field" class="field hidden">
+                  <span>Fixed Price NGN</span>
+                  <input
+                    id="link-amount-ngn"
+                    type="text"
+                    inputmode="decimal"
+                    placeholder="e.g. 2500"
+                  />
+                </label>
+                <label class="field">
+                  <span>Description (Optional)</span>
+                  <input
+                    id="link-description"
+                    type="text"
+                    placeholder="Pay instantly with Fiber 0% fee or Bitcoin Lightning"
+                  />
+                </label>
+                <div class="form-grid-2">
+                  <label class="field">
+                    <span>Settlement Asset</span>
+                    <select id="link-asset"></select>
+                  </label>
+                  <label class="field">
+                    <span>Default Rail</span>
+                    <select id="link-rail">
+                      <option value="FIBER">Fiber · 0% Fee</option>
+                      <option value="LIGHTNING">Bitcoin Lightning · 0.4%</option>
+                    </select>
+                  </label>
+                </div>
+                <button type="submit" class="btn btn-primary btn-block">
+                  Create Payment Link &amp; Counter QR
+                </button>
+                <div id="create-link-feedback" class="feedback-line"></div>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h2>Your Payment Links &amp; Printable QR Cards</h2>
+                <button id="btn-refresh-links" type="button" class="btn btn-xs btn-ghost">
+                  Refresh
+                </button>
+              </div>
+              <div id="payment-links-list" class="feed-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h2>Website Checkout &amp; Store SDK</h2>
+                <span id="store-key-prefix-badge" class="badge badge-neutral">No Key</span>
+              </div>
+              <p class="hint">
+                Use a Store API Key with <code>@fiberpay/checkout-sdk</code> on your website
+                backend, or drop the HTML button snippet onto any site.
+              </p>
+              <div class="row-gap">
+                <button id="btn-issue-store-key" type="button" class="btn btn-primary">
+                  Generate New Store API Key
+                </button>
+                <button id="btn-copy-store-key" type="button" class="btn btn-secondary hidden">
+                  Copy Key
+                </button>
+              </div>
+              <div id="store-key-display" class="receipt-box hidden">
+                <div><strong>Store API Key (copy now — shown once):</strong></div>
+                <div id="store-key-value" class="mono mt-sm"></div>
+              </div>
+              <div id="store-key-feedback" class="feedback-line"></div>
+              <pre id="sdk-snippet-box" class="code-box">import { FiberPay } from '@fiberpay/checkout-sdk';
+
+const fiberpay = new FiberPay({
+  storeKey: process.env.FIBERPAY_STORE_KEY,
+  baseUrl: window.location.origin,
+});
+
+const { session } = await fiberpay.createCheckout({
+  amountNgn: '1600',
+  assetSymbol: 'RUSD',
+  rail: 'FIBER',
+  externalOrderRef: 'CART-1001',
+});</pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- SCREEN 3: COUNTER POS -->
+        <section id="screen-pos" class="screen" aria-label="Counter POS">
+          <div id="pos-no-merchant" class="card empty-guard hidden">
+            <h3>Select or Register a Shop First</h3>
+            <p class="hint">Create a shop profile before charging customers.</p>
+            <button id="btn-pos-goto-setup" type="button" class="btn btn-primary">
+              Go to Account &amp; Shop
+            </button>
+          </div>
+
+          <div id="pos-composer" class="card">
+            <div class="card-head">
+              <h2>Counter POS</h2>
+              <div class="segmented" id="pos-channel-toggle">
+                <button type="button" class="seg-btn active" data-channel="QR">Counter QR</button>
+                <button type="button" class="seg-btn" data-channel="LINK">Payment Link</button>
+              </div>
+            </div>
+            <div class="row-gap mt-xs">
+              <button id="btn-pos-open-store-qr" type="button" class="btn btn-secondary btn-sm">
+                Open Store Counter QR (Any Amount) →
+              </button>
+            </div>
+
+            <div class="amount-display">
+              <div class="amount-currency">NGN (₦)</div>
+              <div id="pos-amount-readout" class="amount-digits">₦0.00</div>
+            </div>
+
+            <div class="presets-row">
+              <button type="button" class="preset-btn" data-preset="500">₦500</button>
+              <button type="button" class="preset-btn" data-preset="1600">₦1,600</button>
+              <button type="button" class="preset-btn" data-preset="5000">₦5,000</button>
+              <button type="button" class="preset-btn" data-preset="25000">₦25,000</button>
+            </div>
+
+            <div class="pos-options-grid">
+              <div>
+                <span class="muted-label">Settlement Asset</span>
+                <div id="pos-asset-toggle" class="segmented full"></div>
+              </div>
+              <div>
+                <span class="muted-label">Payment Rail</span>
+                <div id="pos-rail-toggle" class="segmented full">
+                  <button type="button" class="seg-btn active" data-rail="FIBER">
+                    Fiber · 0% Fee
+                  </button>
+                  <button type="button" class="seg-btn" data-rail="LIGHTNING">
+                    Lightning · 0.4%
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="keypad" id="pos-keypad" aria-label="Naira numeric keypad">
+              <button type="button" class="key-btn" data-key="1">1</button>
+              <button type="button" class="key-btn" data-key="2">2</button>
+              <button type="button" class="key-btn" data-key="3">3</button>
+              <button type="button" class="key-btn" data-key="4">4</button>
+              <button type="button" class="key-btn" data-key="5">5</button>
+              <button type="button" class="key-btn" data-key="6">6</button>
+              <button type="button" class="key-btn" data-key="7">7</button>
+              <button type="button" class="key-btn" data-key="8">8</button>
+              <button type="button" class="key-btn" data-key="9">9</button>
+              <button type="button" class="key-btn" data-key=".">.</button>
+              <button type="button" class="key-btn" data-key="0">0</button>
+              <button type="button" class="key-btn key-util" data-key="BACK">⌫</button>
+            </div>
+
+            <div class="pos-submit-row">
+              <button id="btn-pos-clear" type="button" class="btn btn-ghost">Clear</button>
+              <button id="btn-pos-charge" type="button" class="btn btn-primary btn-lg grow">
+                Charge ₦0.00
+              </button>
+            </div>
+            <div id="pos-feedback" class="feedback-line"></div>
+          </div>
+
+          <div id="pos-active-order" class="card hidden">
+            <div id="pos-status-banner" class="status-banner status-pending">
+              <div>
+                <div id="pos-status-title" class="status-title">Waiting for Payment</div>
+                <div id="pos-status-subtitle" class="status-sub">Listening for instant settlement</div>
+              </div>
+              <div id="pos-countdown" class="countdown-pill">--:--</div>
+            </div>
+
+            <div class="qr-stage">
+              <img id="pos-qr-img" alt="Payment QR Code" class="qr-image" />
+            </div>
+
+            <div id="pos-quote-summary" class="quote-box"></div>
+
+            <div class="share-link-box">
+              <label class="field">
+                <span>Shareable Customer Link</span>
+                <div class="copy-row">
+                  <input id="pos-checkout-url" type="text" readonly />
+                  <button id="btn-copy-pos-link" type="button" class="btn btn-sm btn-secondary">
+                    Copy
+                  </button>
+                </div>
+              </label>
+            </div>
+
+            <div class="row-gap">
+              <button id="btn-pos-open-checkout" type="button" class="btn btn-primary btn-block">
+                Open Customer Checkout →
+              </button>
+              <button id="btn-pos-verify" type="button" class="btn btn-secondary">
+                Verify
+              </button>
+              <button id="btn-pos-cancel" type="button" class="btn btn-danger-outline">
+                Cancel
+              </button>
+            </div>
+            <button id="btn-pos-new-charge" type="button" class="btn btn-ghost btn-block mt-sm">
+              + New Charge
+            </button>
+          </div>
+        </section>
+
+        <!-- SCREEN 4: CUSTOMER CHECKOUT (/pay/:orderId, /s/:slug & /link/:slug) -->
+        <section id="screen-checkout" class="screen" aria-label="Customer Checkout">
+          <div id="link-checkout-card" class="card hidden">
+            <div class="checkout-store-head">
+              <div>
+                <div class="store-verified-tag">Hosted Payment Link</div>
+                <h2 id="hosted-link-merchant" class="chk-store-name">Shop</h2>
+                <div id="hosted-link-title" class="hint">Payment Link</div>
+                <div id="hosted-link-desc" class="hint hidden"></div>
+              </div>
+              <span id="hosted-link-status-badge" class="badge badge-paid">ACTIVE</span>
+            </div>
+
+            <form id="hosted-link-checkout-form" class="stack mt-sm">
+              <div id="hosted-fixed-price-box" class="chk-amount-hero hidden">
+                <div id="hosted-fixed-ngn" class="chk-ngn">₦0.00</div>
+                <div id="hosted-fixed-asset" class="chk-crypto">RUSD</div>
+              </div>
+              <div id="hosted-open-amount-field" class="field hidden">
+                <span>Enter Amount You Are Paying (NGN)</span>
+                <input
+                  id="hosted-link-amount-input"
+                  type="text"
+                  inputmode="decimal"
+                  placeholder="Enter total purchased (e.g. 1600)"
+                />
+                <div class="presets-row mt-xs">
+                  <button type="button" class="preset-btn link-preset-btn" data-preset="500">₦500</button>
+                  <button type="button" class="preset-btn link-preset-btn" data-preset="1000">₦1,000</button>
+                  <button type="button" class="preset-btn link-preset-btn" data-preset="2500">₦2,500</button>
+                  <button type="button" class="preset-btn link-preset-btn" data-preset="5000">₦5,000</button>
+                  <button type="button" class="preset-btn link-preset-btn" data-preset="10000">₦10,000</button>
+                </div>
+              </div>
+              <div>
+                <span class="muted-label">Choose Payment Rail</span>
+                <div id="hosted-link-rail-toggle" class="segmented full">
+                  <button type="button" class="seg-btn active" data-link-rail="FIBER">
+                    Fiber · 0% Fee
+                  </button>
+                  <button type="button" class="seg-btn" data-link-rail="LIGHTNING">
+                    Bitcoin Lightning · 0.4%
+                  </button>
+                </div>
+              </div>
+              <button id="btn-hosted-link-pay" type="submit" class="btn btn-primary btn-lg btn-block">
+                Continue to Payment Invoice
+              </button>
+              <div id="hosted-link-feedback" class="feedback-line"></div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>Customer Checkout</h2>
+              <span class="badge badge-neutral">Order or Link</span>
+            </div>
+            <form id="checkout-lookup-form" class="copy-row">
+              <input
+                id="checkout-order-input"
+                type="text"
+                placeholder="Paste Order UUID or Payment Link slug"
+              />
+              <button type="submit" class="btn btn-sm btn-secondary">Load</button>
+            </form>
+            <div id="checkout-lookup-feedback" class="feedback-line"></div>
+          </div>
+
+          <div id="checkout-empty" class="card empty-guard">
+            <h3>No Checkout Order Loaded</h3>
+            <p class="hint">
+              Open a <code>/s/&lt;slug&gt;</code> store QR link, a <code>/pay/&lt;orderId&gt;</code>
+              URL, or create a charge in Counter POS.
+            </p>
+          </div>
+
+          <div id="checkout-sheet" class="stack hidden">
+            <div class="card">
+              <div class="checkout-store-head">
+                <div>
+                  <div class="store-verified-tag">Verified Store</div>
+                  <h2 id="chk-merchant-name" class="chk-store-name">Store</h2>
+                  <div id="chk-merchant-cat" class="hint">Category</div>
+                </div>
+                <span id="chk-status-badge" class="badge badge-pending">PENDING</span>
+              </div>
+
+              <div class="chk-amount-hero">
+                <div id="chk-ngn-amount" class="chk-ngn">₦0.00</div>
+                <div id="chk-asset-amount" class="chk-crypto">0 RUSD</div>
+                <div id="chk-sats-amount" class="chk-sats hidden"></div>
+              </div>
+
+              <div id="chk-fee-notice" class="notice-banner">
+                0% collection fee · instant off-chain verification
+              </div>
+
+              <div class="chk-timer-row">
+                <span class="muted-label">Order Expiry</span>
+                <span id="chk-countdown" class="countdown-pill">--:--</span>
+              </div>
+
+              <div class="qr-stage">
+                <img id="chk-qr-img" alt="Checkout QR Code" class="qr-image" />
+              </div>
+
+              <div id="chk-lightning-box" class="stack hidden">
+                <label class="field">
+                  <span>Bitcoin Lightning Invoice (BOLT11)</span>
+                  <div class="copy-row">
+                    <input id="chk-ln-invoice" type="text" readonly />
+                    <button id="btn-copy-ln" type="button" class="btn btn-sm btn-secondary">
+                      Copy
+                    </button>
+                  </div>
+                </label>
+              </div>
+
+              <label class="field mt-sm">
+                <span>Fiber Invoice</span>
+                <div class="copy-row">
+                  <input id="chk-fiber-invoice" type="text" readonly />
+                  <button id="btn-copy-fiber" type="button" class="btn btn-sm btn-secondary">
+                    Copy
+                  </button>
+                </div>
+              </label>
+
+              <div id="chk-paid-receipt" class="receipt-box hidden"></div>
+            </div>
+
+            <div id="devnet-customer-wallet-card" class="card">
+              <div class="card-head">
+                <h2>Connected Customer Wallet (Devnet)</h2>
+                <button id="btn-refresh-wallet" type="button" class="btn btn-xs btn-ghost">
+                  Refresh
+                </button>
+              </div>
+              <p class="hint">
+                Executes a real payment from the connected devnet customer node directly to the
+                merchant hub.
+              </p>
+              <div id="customer-wallet-balances" class="wallet-balances-grid"></div>
+              <div id="customer-pay-actions" class="stack mt-sm">
+                <button id="btn-pay-fiber" type="button" class="btn btn-primary btn-lg btn-block hidden">
+                  Pay with Fiber Wallet (0% Fee)
+                </button>
+                <button
+                  id="btn-pay-lightning"
+                  type="button"
+                  class="btn btn-amber btn-lg btn-block hidden"
+                >
+                  Pay with Bitcoin Lightning
+                </button>
+              </div>
+              <div id="chk-pay-feedback" class="feedback-line"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h2>Browser WASM Node</h2>
+                <span id="wasm-isolation-badge" class="badge badge-neutral">Checking</span>
+              </div>
+              <p class="hint">
+                Runs <code>@nervosnetwork/fiber-js@0.11.0-rc2</code> WebAssembly workers via
+                <code>SharedArrayBuffer</code> directly in your browser to decode the invoice.
+              </p>
+              <div class="row-gap">
+                <button id="btn-wasm-inspect" type="button" class="btn btn-secondary btn-block">
+                  Initialize Browser WASM &amp; Decode Invoice
+                </button>
+              </div>
+              <div id="wasm-status-line" class="feedback-line"></div>
+              <pre id="wasm-output" class="code-box hidden"></pre>
+            </div>
+          </div>
+
+          <div id="customer-history-card" class="card hidden">
+            <div class="card-head">
+              <h2>Your Customer Payment History</h2>
+              <button id="btn-refresh-customer-history" type="button" class="btn btn-xs btn-ghost">
+                Refresh
+              </button>
+            </div>
+            <div id="customer-orders-list" class="feed-list"></div>
+          </div>
+        </section>
+
+        <!-- SCREEN 5: UNIFIED LEDGER & ON-DEMAND WITHDRAWAL -->
+        <section id="screen-ledger" class="screen" aria-label="Ledger and Withdrawals">
+          <div id="ledger-no-merchant" class="card empty-guard hidden">
+            <h3>Select or Register a Shop First</h3>
+            <p class="hint">Choose an active shop to view verified sales and request payouts.</p>
+            <button id="btn-ledger-goto-setup" type="button" class="btn btn-primary">
+              Go to Account &amp; Shop
+            </button>
+          </div>
+
+          <div id="ledger-content" class="stack">
+            <div class="card">
+              <div class="card-head">
+                <h2>Available Balances</h2>
+                <button id="btn-refresh-ledger" type="button" class="btn btn-xs btn-ghost">
+                  Refresh
+                </button>
+              </div>
+              <div id="balances-grid" class="balances-grid"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h2>On-Demand Withdrawal</h2>
+                <span class="badge badge-neutral">Wallet Gate</span>
+              </div>
+
+              <div id="wd-wallet-guard" class="warning-box hidden">
+                <strong>Connect a CKB Wallet First</strong>
+                <p class="hint mt-sm">
+                  You must connect MetaMask (OmniLock) or a CKB wallet address before withdrawing to a
+                  bank account or to your wallet.
+                </p>
+                <div class="stack">
+                  <button
+                    id="btn-wd-open-wallet-modal"
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                  >
+                    Connect MetaMask / Browser Wallet
+                  </button>
+                  <div class="copy-row">
+                    <input
+                      id="wd-quick-connect-wallet"
+                      type="text"
+                      placeholder="Or paste CKB wallet address (ckt1... / ckb1...)"
+                    />
+                    <button id="btn-wd-quick-connect" type="button" class="btn btn-sm btn-secondary">
+                      Connect Address
+                    </button>
+                  </div>
+                  <div id="wd-connect-feedback" class="feedback-line"></div>
+                </div>
+              </div>
+
+              <div class="segmented full" id="wd-dest-toggle">
+                <button type="button" class="seg-btn active" data-dest="BANK">
+                  Withdraw to Bank (Simulated VASP)
+                </button>
+                <button type="button" class="seg-btn" data-dest="WALLET">
+                  Withdraw to CKB Wallet (Live L1)
+                </button>
+              </div>
+
+              <form id="withdrawal-form" class="stack mt-sm">
+                <div class="form-grid-2">
+                  <label class="field">
+                    <span>Asset</span>
+                    <select id="wd-asset-select"></select>
+                  </label>
+                  <label class="field">
+                    <span>Amount (Units)</span>
+                    <div class="copy-row">
+                      <input
+                        id="wd-amount-input"
+                        type="text"
+                        placeholder="e.g. 1.00"
+                        required
+                      />
+                      <button id="btn-wd-max" type="button" class="btn btn-sm btn-ghost">Max</button>
+                    </div>
+                  </label>
+                </div>
+
+                <label class="field">
+                  <span>Connected CKB Wallet Address</span>
+                  <input
+                    id="wd-wallet-address"
+                    type="text"
+                    placeholder="ckt1..."
+                    required
+                  />
+                </label>
+
+                <div id="wd-bank-fields" class="stack">
+                  <label class="field">
+                    <span>Select Bank</span>
+                    <select id="wd-bank-code">
+                      <option value="">-- Select Bank --</option>
+                    </select>
+                  </label>
+                  <div class="form-grid-2">
+                    <label class="field">
+                      <span>Account Number (10 digits)</span>
+                      <input
+                        id="wd-bank-account"
+                        type="text"
+                        inputmode="numeric"
+                        maxlength="10"
+                        placeholder="0123456789"
+                      />
+                    </label>
+                    <label class="field">
+                      <span>Account Holder Name (Optional)</span>
+                      <input
+                        id="wd-bank-name"
+                        type="text"
+                        placeholder="Defaults to shop name"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div id="wd-quote-preview" class="quote-box hidden"></div>
+
+                <div class="row-gap">
+                  <button id="btn-wd-preview" type="button" class="btn btn-secondary">
+                    Preview Payout
+                  </button>
+                  <button id="btn-wd-submit" type="submit" class="btn btn-primary grow">
+                    Withdraw Now
+                  </button>
+                </div>
+                <div id="wd-feedback" class="feedback-line"></div>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h2>Withdrawal History</h2>
+              </div>
+              <div id="withdrawals-list" class="feed-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h2>Unified Sales Ledger</h2>
+                <select id="orders-status-filter" class="select-compact">
+                  <option value="">All Statuses</option>
+                  <option value="PAID">Paid</option>
+                  <option value="PENDING">Pending</option>
+                  <option value="UNDER_REVIEW">Under Review</option>
+                  <option value="EXPIRED">Expired</option>
+                  <option value="CANCELLED">Cancelled</option>
+                </select>
+              </div>
+              <div id="orders-feed" class="feed-list"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div
+      id="wallet-modal"
+      class="modal-backdrop hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="wallet-modal-title"
+    >
+      <div class="modal-card stack">
+        <div class="card-head">
+          <div>
+            <h2 id="wallet-modal-title">Connect Wallet</h2>
+            <div class="hint">MetaMask (CKB OmniLock), CKB browser wallets, or paste any CKB address</div>
+          </div>
+          <button id="btn-close-wallet-modal" type="button" class="btn btn-xs btn-ghost">
+            Close
+          </button>
+        </div>
+
+        <div id="wallet-modal-current" class="summary-box hidden"></div>
+        <button
+          id="btn-modal-disconnect-wallet"
+          type="button"
+          class="btn btn-danger-outline btn-sm hidden"
+        >
+          Disconnect Wallet
+        </button>
+
+        <div class="stack">
+          <div class="divider-label">Browser EVM Wallets (MetaMask · Coinbase · Rabby · Brave)</div>
+          <div id="wallet-modal-evm-list" class="wallet-providers-list"></div>
+          <label class="check-row">
+            <input id="wallet-modal-sign-checkbox" type="checkbox" checked />
+            <span>Sign verification message (EIP-191) to prove wallet ownership</span>
+          </label>
+        </div>
+
+        <div id="wallet-modal-ckb-section" class="stack hidden">
+          <div class="divider-label">Native CKB Wallets</div>
+          <div id="wallet-modal-ckb-list" class="wallet-providers-list"></div>
+        </div>
+
+        <form id="wallet-modal-manual-form" class="stack">
+          <div class="divider-label">Paste Any CKB Address (JoyID, Ledger, CLI)</div>
+          <input
+            id="wallet-modal-ckb-input"
+            type="text"
+            placeholder="ckt1qzda0cr08m85... or ckb1..."
+          />
+          <div class="copy-row">
+            <input
+              id="wallet-modal-provider-input"
+              type="text"
+              placeholder="Optional wallet label (e.g. JoyID, Ledger)"
+            />
+            <button type="submit" class="btn btn-sm btn-primary">Connect Address</button>
+          </div>
+        </form>
+
+        <div id="wallet-modal-feedback" class="feedback-line"></div>
+      </div>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

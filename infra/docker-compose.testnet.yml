@@ -1,0 +1,44 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fiberpay}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fiberpay}
+      POSTGRES_DB: ${POSTGRES_DB:-fiberpay}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fiberpay} -d ${POSTGRES_DB:-fiberpay}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  fiber-hub:
+    # v0.11.0-rc2 is a devnet/testnet release candidate (V2 channels only, epoch 20261113000001).
+    image: nervos/fiber:0.11.0-rc2
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8227:8227"
+      - "8228:8228"
+    environment:
+      FIBER_SECRET_KEY_PASSWORD: ${FIBER_SECRET_KEY_PASSWORD:-fiberpay-testnet-dev}
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - ./fiber/config.testnet.yml:/etc/fiber/config.testnet.yml:ro
+      - ./fiber/entrypoint.sh:/usr/local/bin/fiberpay-entrypoint.sh:ro
+      - fiber_data:/fiber
+    entrypoint: ["/usr/bin/tini", "--", "/usr/local/bin/fiberpay-entrypoint.sh"]
+    healthcheck:
+      test: ["CMD-SHELL", "IP=$$(hostname -i | awk '{print $$1}'); fnn-cli -u \"http://$${IP}:8227\" -o json info node_info >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+volumes:
+  postgres_data:
+  fiber_data:

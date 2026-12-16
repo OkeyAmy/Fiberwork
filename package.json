@@ -1,0 +1,23 @@
+{
+  "name": "fiberpay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Fiber Merchant Payment & Cross-Chain Settlement Platform on Nervos CKB and Fiber Network (fnn v0.10.1)",
+  "packageManager": "pnpm@11.18.0",
+  "scripts": {
+    "build": "pnpm -r --workspace-concurrency=1 build",
+    "test": "pnpm -r --workspace-concurrency=1 test",
+    "typecheck": "pnpm -r typecheck",
+    "db:migrate": "tsx packages/db/src/migrate.ts",
+    "dev": "tsx watch packages/api/src/index.ts",
+    "start": "node packages/api/dist/index.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/pg": "^8.11.10",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

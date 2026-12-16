@@ -1,0 +1,32 @@
+# Dependencies / builds / env
+node_modules/
+dist/
+.env
+infra/data/
+*.bak
+*.log
+coverage/
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Local agent harness
+harness/
+agents/
+state/
+evidence/
+bin/
+code/
+proof/
+reports/
+tests/
+Makefile.harness
+scripts/clean-md.sh
+
+# Local generated devnet artifacts
+infra/devnet-state.json
+infra/ckb/contracts/
+
+# Internal planning notes
+hack.md
+idea.md

@@ -1,0 +1,49 @@
+# Fiber Network Node (fnn v0.11.0-rc2) Devnet Configuration for FiberPay
+# Based on upstream nervosnetwork/fiber@v0.11.0-rc2 tests/nodes/deployer/config.yml
+fiber:
+  chain: /etc/fiber/dev.toml
+  listening_addr: "/ip4/0.0.0.0/tcp/8228"
+  announced_node_name: "fiberpay-platform-hub"
+  auto_announce_node: true
+  announce_listening_addr: true
+  announce_private_addr: true
+  store_sync_writes: true
+  watchtower_check_interval_seconds: 1
+  gossip_store_maintenance_interval_ms: 1000
+  gossip_network_maintenance_interval_ms: 1000
+
+rpc:
+  listening_addr: "0.0.0.0:8227"
+  enabled_modules:
+    - cch
+    - channel
+    - payment
+    - graph
+    - info
+    - invoice
+    - peer
+    - pubsub
+    - watchtower
+    - dev
+
+ckb:
+  rpc_url: "http://ckb-devnet:8114"
+  tx_tracing_polling_interval_ms: 300
+  udt_whitelist:
+    - name: RUSD
+      script:
+        code_hash: 0x50bd8d6680b8b9cf98b73f3c08faf8b2a21914311954118ad6609be6e78a1b95
+        hash_type: Data2
+        args: 0x.*
+      cell_deps:
+        - cell_dep:
+            out_point:
+              tx_hash: 0x7356d5ef39a7b94cba963cc3a2721df3868ebfef775804006b7bfb3f5ae37da4
+              index: 0x9
+            dep_type: code
+      auto_accept_amount: 1000000000
+
+services:
+  - fiber
+  - rpc
+  - ckb
