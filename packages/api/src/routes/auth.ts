@@ -1,22 +1,34 @@
-import { AuthError } from '@fiberpay/core';
+import { timingSafeEqual } from 'node:crypto';
+import { AuthError, ForbiddenError, MerchantNotFoundError } from '@fiberpay/core';
+import type { MerchantRecord } from '@fiberpay/db';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import { sanitizeMerchant } from '../serialize.js';
 import { resolveRequestOrigin, serializePaymentLinkBundle } from './payment-links.js';
 
+const walletChallengeBodySchema = z.object({
+  evmAddress: z.string().trim().nullable().optional(),
+  walletPubkey: z.string().trim().nullable().optional(),
+  walletAddress: z.string().trim().nullable().optional(),
+});
+
 const connectWalletBodySchema = z.object({
   walletAddress: z.string().trim().nullable().optional(),
+  walletPubkey: z.string().trim().nullable().optional(),
   evmAddress: z.string().trim().nullable().optional(),
   walletProvider: z.string().trim().max(64).nullable().optional(),
+  nonce: z.string().trim().min(16).max(128).nullable().optional(),
   message: z.string().max(1000).nullable().optional(),
   signature: z.string().trim().max(300).nullable().optional(),
 });
 
 const walletLoginBodySchema = z.object({
   walletAddress: z.string().trim().nullable().optional(),
+  walletPubkey: z.string().trim().nullable().optional(),
   evmAddress: z.string().trim().nullable().optional(),
   walletProvider: z.string().trim().max(64).nullable().optional(),
+  nonce: z.string().trim().min(16).max(128).nullable().optional(),
   message: z.string().max(1000).nullable().optional(),
   signature: z.string().trim().max(300).nullable().optional(),
   role: z.enum(['CUSTOMER', 'MERCHANT', 'BOTH']).default('BOTH'),
@@ -54,7 +66,54 @@ export async function requireAuthSession(ctx: AppContext, request: FastifyReques
   return ctx.authService.authenticateSession(token);
 }
 
+export async function requireMerchantOwner(
+  ctx: AppContext,
+  request: FastifyRequest,
+  merchantId: string,
+): Promise<{
+  auth: Awaited<ReturnType<typeof requireAuthSession>>;
+  merchant: MerchantRecord;
+}> {
+  const auth = await requireAuthSession(ctx, request);
+  const merchant = await ctx.merchantService.getMerchant(merchantId);
+  if (!merchant) {
+    throw new MerchantNotFoundError(merchantId);
+  }
+  if (!merchant.ownerUserId || merchant.ownerUserId !== auth.user.id) {
+    throw new ForbiddenError('You do not own this merchant');
+  }
+  return { auth, merchant };
+}
+
+export function requireAdminApiKey(ctx: AppContext, request: FastifyRequest): void {
+  const expected = ctx.config.adminApiKey;
+  if (!expected) {
+    throw new ForbiddenError('Admin asset management is disabled (ADMIN_API_KEY not configured)');
+  }
+  const provided = extractBearerToken(request);
+  if (!provided) {
+    throw new AuthError('Admin bearer token required');
+  }
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  const providedBuf = Buffer.from(provided, 'utf8');
+  if (expectedBuf.length !== providedBuf.length || !timingSafeEqual(expectedBuf, providedBuf)) {
+    throw new ForbiddenError('Invalid admin credentials');
+  }
+}
+
 export async function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
+  app.post('/api/auth/challenge', async (request, reply) => {
+    const body = walletChallengeBodySchema.parse(request.body ?? {});
+    const origin = resolveRequestOrigin(request, ctx.config.appOrigin);
+    const challenge = await ctx.authService.createWalletChallenge({
+      evmAddress: body.evmAddress,
+      walletPubkey: body.walletPubkey,
+      walletAddress: body.walletAddress,
+      origin,
+    });
+    return reply.code(201).send(challenge);
+  });
+
   app.post('/api/auth/wallet-login', async (request, reply) => {
     const body = walletLoginBodySchema.parse(request.body ?? {});
     const result = await ctx.authService.signInWithWallet(body);

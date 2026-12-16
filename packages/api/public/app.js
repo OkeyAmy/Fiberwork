@@ -616,48 +616,79 @@ async function connectEvmWalletEntry(entry) {
   if (!evmAddress) {
     throw new Error(`No account returned by ${entry.name}`);
   }
-  let message = undefined;
-  let signature = undefined;
-  const shouldSign = document.getElementById('wallet-modal-sign-checkbox').checked;
-  if (shouldSign) {
-    message = `Connect wallet to FiberPay\nAddress: ${evmAddress}\nTimestamp: ${new Date().toISOString()}`;
-    signature = await entry.provider.request({
-      method: 'personal_sign',
-      params: [utf8ToHex(message), evmAddress],
-    });
+  setFeedback('wallet-modal-feedback', `Requesting ownership challenge for ${shortId(evmAddress, 8, 6)}...`);
+  const challenge = await apiJson('/api/auth/challenge', {
+    method: 'POST',
+    body: JSON.stringify({ evmAddress }),
+  });
+  setFeedback('wallet-modal-feedback', `Sign the ownership challenge in ${entry.name}...`);
+  const signature = await entry.provider.request({
+    method: 'personal_sign',
+    params: [utf8ToHex(challenge.message), evmAddress],
+  });
+  if (!signature || typeof signature !== 'string') {
+    throw new Error(`Wallet signature was cancelled or empty in ${entry.name}`);
   }
   const ckbAddress = await persistConnectedWallet({
     evmAddress,
     walletProvider: entry.name,
-    message,
+    nonce: challenge.nonce,
     signature,
   });
   setFeedback(
     'wallet-modal-feedback',
-    `Connected ${entry.name} (${shortId(evmAddress, 8, 6)} → ${shortId(ckbAddress, 12, 8)})`,
+    `Verified & connected ${entry.name} (${shortId(evmAddress, 8, 6)} → ${shortId(ckbAddress, 12, 8)})`,
   );
-  setFeedback('account-wallet-feedback', `Connected ${shortId(ckbAddress, 14, 10)}`);
-  setFeedback('wd-connect-feedback', `Connected ${shortId(ckbAddress, 14, 10)}`);
+  setFeedback('account-wallet-feedback', `Verified ${shortId(ckbAddress, 14, 10)}`);
+  setFeedback('wd-connect-feedback', `Verified ${shortId(ckbAddress, 14, 10)}`);
 }
 
 async function connectInjectedCkbEntry(entry) {
   setFeedback('wallet-modal-feedback', `Connecting ${entry.name}...`);
   let addr = null;
+  let pubkey = null;
   if (typeof entry.adapter.connect === 'function') {
     const res = await entry.adapter.connect();
-    addr = res?.address || res?.[0]?.address || res?.[0];
+    addr = res?.address || res?.[0]?.address || res?.[0] || null;
+    pubkey = res?.publicKey || res?.pubkey || res?.[0]?.publicKey || null;
   } else if (typeof entry.adapter.request === 'function') {
     const res = await entry.adapter.request({ method: 'ckb_requestAccounts' });
-    addr = Array.isArray(res) ? res[0]?.address || res[0] : res?.address;
+    addr = Array.isArray(res) ? res[0]?.address || res[0] : res?.address || null;
+    pubkey = Array.isArray(res) ? res[0]?.publicKey || null : res?.publicKey || null;
   }
-  if (!addr || typeof addr !== 'string') {
-    throw new Error(`Could not read CKB address from ${entry.name}`);
+  if (!pubkey && typeof entry.adapter.getPublicKey === 'function') {
+    pubkey = await entry.adapter.getPublicKey();
+  }
+  if (!pubkey || typeof pubkey !== 'string') {
+    throw new Error(`${entry.name} did not expose a secp256k1 public key for signature verification`);
+  }
+  const challenge = await apiJson('/api/auth/challenge', {
+    method: 'POST',
+    body: JSON.stringify({ walletPubkey: pubkey, walletAddress: addr }),
+  });
+  setFeedback('wallet-modal-feedback', `Sign the ownership challenge in ${entry.name}...`);
+  let signature = null;
+  if (typeof entry.adapter.signMessage === 'function') {
+    const signed = await entry.adapter.signMessage(challenge.message);
+    signature = typeof signed === 'string' ? signed : signed?.signature || null;
+  } else if (typeof entry.adapter.request === 'function') {
+    const signed = await entry.adapter.request({
+      method: 'ckb_signMessage',
+      params: [challenge.message],
+    });
+    signature = typeof signed === 'string' ? signed : signed?.signature || null;
+  }
+  if (!signature || typeof signature !== 'string') {
+    throw new Error(`Wallet signature was cancelled or unsupported in ${entry.name}`);
   }
   const ckbAddress = await persistConnectedWallet({
+    walletPubkey: pubkey,
     walletAddress: addr,
     walletProvider: entry.name,
+    nonce: challenge.nonce,
+    signature,
   });
-  setFeedback('wallet-modal-feedback', `Connected ${entry.name} (${shortId(ckbAddress, 12, 8)})`);
+  setFeedback('wallet-modal-feedback', `Verified & connected ${entry.name} (${shortId(ckbAddress, 12, 8)})`);
 }
 
 function renderWalletModalBody() {
@@ -957,6 +988,15 @@ async function refreshBanks() {
 // ============================================================================
 
 async function refreshMerchants() {
+  if (!state.auth.token || !state.auth.user) {
+    state.merchants = [];
+    state.activeMerchantId = '';
+    renderActiveMerchant();
+    renderLinksGuard();
+    renderPosGuard();
+    renderLedgerView();
+    return;
+  }
   const res = await apiJson('/api/merchants');
   state.merchants = res.merchants || [];
   if (state.activeMerchantId && !state.merchants.some((m) => m.id === state.activeMerchantId)) {
@@ -1910,25 +1950,6 @@ function bindEvents() {
     }
   });
 
-  document.getElementById('wallet-modal-manual-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const addr = document.getElementById('wallet-modal-ckb-input').value.trim();
-    if (!addr) return;
-    const provider = document.getElementById('wallet-modal-provider-input').value.trim() || 'CKB Wallet';
-    setFeedback('wallet-modal-feedback', 'Validating CKB address...');
-    try {
-      const ckbAddress = await persistConnectedWallet({
-        walletAddress: addr,
-        walletProvider: provider,
-      });
-      document.getElementById('wallet-modal-ckb-input').value = '';
-      setFeedback('wallet-modal-feedback', `Connected ${shortId(ckbAddress, 14, 10)}`);
-      setFeedback('account-wallet-feedback', `Connected ${shortId(ckbAddress, 14, 10)}`);
-    } catch (err) {
-      setFeedback('wallet-modal-feedback', err.message, true);
-    }
-  });
-
   document.getElementById('btn-modal-disconnect-wallet').addEventListener('click', async () => {
     setFeedback('wallet-modal-feedback', 'Disconnecting wallet...');
     try {
@@ -2457,24 +2478,6 @@ function bindEvents() {
 
   document.getElementById('btn-wd-open-wallet-modal').addEventListener('click', openWalletModal);
 
-  document.getElementById('btn-wd-quick-connect').addEventListener('click', async () => {
-    const merchant = getActiveMerchant();
-    if (!merchant) return;
-    const addr = document.getElementById('wd-quick-connect-wallet').value.trim();
-    if (!addr) {
-      setFeedback('wd-connect-feedback', 'Enter a CKB wallet address', true);
-      return;
-    }
-    setFeedback('wd-connect-feedback', 'Connecting CKB wallet...');
-    try {
-      await persistConnectedWallet({ walletAddress: addr });
-      document.getElementById('wd-quick-connect-wallet').value = '';
-      setFeedback('wd-connect-feedback', 'Wallet connected cleanly');
-    } catch (err) {
-      setFeedback('wd-connect-feedback', err.message, true);
-    }
-  });
-
   document.getElementById('wd-dest-toggle').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-dest]');
     if (!btn) return;
@@ -2574,8 +2577,8 @@ async function boot() {
     refreshAssets(),
     refreshBanks(),
     refreshAuthSession(),
-    refreshMerchants(),
   ]);
+  await refreshMerchants();
 
   state.countdownTimer = setInterval(updateCountdowns, 1000);
 

@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { registerAssetInRegistry, type AppContext } from '../context.js';
 import { formatFiberChannel, formatLndChannel } from '../serialize.js';
+import { requireAdminApiKey } from './auth.js';
 
 const cellDepSchema = z.object({
   cell_dep: z
@@ -235,6 +236,7 @@ export async function registerHealthRoutes(app: FastifyInstance, ctx: AppContext
   });
 
   app.post('/api/assets', async (request, reply) => {
+    requireAdminApiKey(ctx, request);
     const body = createAssetBodySchema.parse(request.body);
     const typeScript = body.typeScript ?? null;
     if (body.symbol !== 'CKB' && !typeScript) {

@@ -14,6 +14,7 @@ import {
   formatKoboAsNaira,
   resolveOrderAmountNgnKobo,
   sanitizeSwapOrder,
+  validateSafeRedirectUrl,
 } from '../serialize.js';
 import { extractBearerToken } from './auth.js';
 
@@ -119,6 +120,8 @@ export async function registerCheckoutV1Routes(
       }
     }
 
+    const safeSuccessUrl = validateSafeRedirectUrl(body.successUrl ?? merchant.successUrl ?? null);
+
     const order = await ctx.orderService.createOrder({
       merchantId: merchant.id,
       channel: 'LINK',
@@ -126,7 +129,7 @@ export async function registerCheckoutV1Routes(
       assetSymbol: body.assetSymbol,
       rail: body.rail,
       externalOrderRef: body.externalOrderRef ?? null,
-      successUrl: body.successUrl ?? merchant.successUrl ?? null,
+      successUrl: safeSuccessUrl,
       idempotencyKey,
     });
 

@@ -2,6 +2,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { ccc } from '@ckb-ccc/core';
 import {
   clearMerchantsWalletByOwner,
+  consumeAuthChallenge,
+  createAuthChallenge,
   createMerchant,
   createPaymentLink,
   createSession,
@@ -16,6 +18,7 @@ import {
   isUniqueViolation,
   listMerchantsByOwner,
   listPaymentLinksByMerchant,
+  purgeExpiredAuthChallenges,
   setMerchantsWalletByOwner,
   setMerchantStoreKey,
   slugSchema,
@@ -24,26 +27,29 @@ import {
   type MerchantRecord,
   type PaymentLinkRecord,
   type Pool,
+  type QueryExecutor,
   type SessionRecord,
   type UserRecord,
   type UserRole,
   type WalletType,
 } from '@fiberpay/db';
 import type { CkbL1PayoutClient } from '@fiberpay/fiber-client';
-import { z } from 'zod';
 import {
   AuthError,
   ConflictError,
+  ForbiddenError,
   IdempotencyConflictError,
   MerchantNotFoundError,
   PaymentLinkNotFoundError,
   ValidationError,
 } from './errors.js';
 
-export { AuthError, ConflictError, IdempotencyConflictError, PaymentLinkNotFoundError };
+export { AuthError, ConflictError, ForbiddenError, IdempotencyConflictError, PaymentLinkNotFoundError };
 
 const DEFAULT_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+const DEFAULT_CHALLENGE_TTL_SECONDS = 5 * 60;
 const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+const CKB_COMPRESSED_PUBKEY_RE = /^0x0[23][0-9a-fA-F]{64}$/;
 
 export interface PublicUser {
   id: string;
@@ -132,10 +138,53 @@ export function verifyEvmWalletOwnership(input: {
   }
 }
 
+export async function deriveCkbSecp256k1AddressFromPubkey(
+  ckbPayoutClient: CkbL1PayoutClient,
+  walletPubkey: string,
+): Promise<{ walletPubkey: string; ckbAddress: string }> {
+  const clean = walletPubkey.trim().toLowerCase();
+  if (!CKB_COMPRESSED_PUBKEY_RE.test(clean)) {
+    throw new ValidationError(
+      'Invalid CKB compressed secp256k1 public key (expected 0x02/0x03 + 64 hex characters)',
+    );
+  }
+  const client = await ckbPayoutClient.getActiveClient();
+  const signer = new ccc.SignerCkbPublicKey(client, clean);
+  const ckbAddress = await signer.getRecommendedAddress();
+  return {
+    walletPubkey: clean,
+    ckbAddress,
+  };
+}
+
+export function verifyCkbWalletOwnership(input: {
+  walletPubkey: string;
+  message: string;
+  signature: string;
+}): void {
+  const cleanPubkey = input.walletPubkey.trim().toLowerCase();
+  if (!CKB_COMPRESSED_PUBKEY_RE.test(cleanPubkey)) {
+    throw new ValidationError('Invalid CKB secp256k1 public key');
+  }
+  if (!input.message || !input.signature) {
+    throw new AuthError('Signed challenge message and signature are required for CKB verification');
+  }
+  let valid = false;
+  try {
+    valid = ccc.verifyMessageCkbSecp256k1(input.message, input.signature, cleanPubkey);
+  } catch {
+    valid = false;
+  }
+  if (!valid) {
+    throw new AuthError('CKB wallet signature verification failed');
+  }
+}
+
 export interface AuthServiceConfig {
   pool: Pool;
   ckbPayoutClient: CkbL1PayoutClient;
   sessionTtlSeconds?: number;
+  challengeTtlSeconds?: number;
 }
 
 export interface AuthenticatedSession {
@@ -144,10 +193,29 @@ export interface AuthenticatedSession {
   session: SessionRecord;
 }
 
+export interface WalletChallengeInput {
+  evmAddress?: string | null;
+  walletPubkey?: string | null;
+  walletAddress?: string | null;
+  origin?: string | null;
+}
+
+export interface WalletChallengeResult {
+  nonce: string;
+  message: string;
+  walletType: WalletType;
+  evmAddress: string | null;
+  walletPubkey: string | null;
+  ckbAddress: string;
+  expiresAt: Date;
+}
+
 export interface ConnectWalletInput {
   walletAddress?: string | null;
+  walletPubkey?: string | null;
   evmAddress?: string | null;
   walletProvider?: string | null;
+  nonce?: string | null;
   message?: string | null;
   signature?: string | null;
 }
@@ -178,11 +246,80 @@ export class AuthService {
   private readonly pool: Pool;
   private readonly ckbPayoutClient: CkbL1PayoutClient;
   private readonly sessionTtlSeconds: number;
+  private readonly challengeTtlSeconds: number;
 
   constructor(config: AuthServiceConfig) {
     this.pool = config.pool;
     this.ckbPayoutClient = config.ckbPayoutClient;
     this.sessionTtlSeconds = config.sessionTtlSeconds ?? DEFAULT_SESSION_TTL_SECONDS;
+    this.challengeTtlSeconds = config.challengeTtlSeconds ?? DEFAULT_CHALLENGE_TTL_SECONDS;
+  }
+
+  async createWalletChallenge(input: WalletChallengeInput): Promise<WalletChallengeResult> {
+    const rawEvm = input.evmAddress?.trim();
+    const rawPubkey = input.walletPubkey?.trim();
+    const rawCkb = input.walletAddress?.trim();
+    const origin = input.origin?.trim() || 'FiberPay';
+
+    let walletType: WalletType;
+    let challengeWalletAddress: string;
+    let evmAddress: string | null = null;
+    let walletPubkey: string | null = null;
+    let ckbAddress: string;
+
+    if (rawEvm) {
+      const derived = await deriveOmniLockFromEvmAddress(this.ckbPayoutClient, rawEvm);
+      walletType = 'EVM_OMNILOCK';
+      evmAddress = derived.evmAddress;
+      ckbAddress = derived.ckbAddress;
+      challengeWalletAddress = derived.evmAddress;
+    } else if (rawPubkey) {
+      const derived = await deriveCkbSecp256k1AddressFromPubkey(this.ckbPayoutClient, rawPubkey);
+      if (rawCkb && rawCkb !== derived.ckbAddress) {
+        throw new ValidationError('walletAddress does not match the provided CKB public key');
+      }
+      walletType = 'CKB_NATIVE';
+      walletPubkey = derived.walletPubkey;
+      ckbAddress = derived.ckbAddress;
+      challengeWalletAddress = derived.ckbAddress;
+    } else {
+      throw new ValidationError(
+        'Connect MetaMask / an EVM wallet or a signing CKB wallet (raw unverified CKB addresses cannot sign in)',
+      );
+    }
+
+    const nonce = randomBytes(24).toString('hex');
+    const issuedAt = new Date();
+    const expiresAt = new Date(issuedAt.getTime() + this.challengeTtlSeconds * 1000);
+    const message = [
+      'FiberPay Wallet Sign-In',
+      `Origin: ${origin}`,
+      `Wallet: ${evmAddress ?? ckbAddress}`,
+      `CKB Address: ${ckbAddress}`,
+      `Nonce: ${nonce}`,
+      `Issued At: ${issuedAt.toISOString()}`,
+      `Expires At: ${expiresAt.toISOString()}`,
+    ].join('\n');
+
+    await createAuthChallenge(this.pool, {
+      nonce,
+      walletAddress: challengeWalletAddress,
+      walletType,
+      message,
+      origin,
+      expiresAt,
+    });
+    void purgeExpiredAuthChallenges(this.pool).catch(() => {});
+
+    return {
+      nonce,
+      message,
+      walletType,
+      evmAddress,
+      walletPubkey,
+      ckbAddress,
+      expiresAt,
+    };
   }
 
   async logout(rawToken: string): Promise<boolean> {
@@ -214,58 +351,92 @@ export class AuthService {
     };
   }
 
-  private async resolveExternalWallet(input: ConnectWalletInput): Promise<{
+  private async verifyAndConsumeWalletOwnership(
+    tx: QueryExecutor,
+    input: ConnectWalletInput,
+  ): Promise<{
     ckbAddress: string;
     walletType: WalletType;
     evmAddress: string | null;
+    walletPubkey: string | null;
     walletProvider: string;
   }> {
     const rawEvm = input.evmAddress?.trim();
+    const rawPubkey = input.walletPubkey?.trim();
     const rawCkb = input.walletAddress?.trim();
+    const nonce = input.nonce?.trim();
+    const signature = input.signature?.trim();
     const customProvider = input.walletProvider?.trim() || null;
 
+    if (!nonce || !signature) {
+      throw new AuthError(
+        'Wallet signature proof is required. Request a challenge from /api/auth/challenge and sign it with your wallet.',
+      );
+    }
+
     if (rawEvm) {
-      if (input.signature?.trim() || input.message?.trim()) {
-        verifyEvmWalletOwnership({
-          evmAddress: rawEvm,
-          message: input.message ?? '',
-          signature: input.signature ?? '',
-        });
-      }
       const derived = await deriveOmniLockFromEvmAddress(this.ckbPayoutClient, rawEvm);
+      const challenge = await consumeAuthChallenge(tx, {
+        nonce,
+        walletAddress: derived.evmAddress,
+        walletType: 'EVM_OMNILOCK',
+      });
+      if (!challenge) {
+        throw new AuthError('Wallet sign-in challenge is invalid, expired, or already used');
+      }
+      verifyEvmWalletOwnership({
+        evmAddress: derived.evmAddress,
+        message: challenge.message,
+        signature,
+      });
       return {
         ckbAddress: derived.ckbAddress,
         walletType: 'EVM_OMNILOCK',
         evmAddress: derived.evmAddress,
+        walletPubkey: null,
         walletProvider: customProvider ?? 'metamask',
       };
     }
 
-    if (rawCkb) {
-      const check = await this.ckbPayoutClient.validateAddress(rawCkb);
-      if (!check.valid) {
-        throw new ValidationError(`Invalid CKB wallet address: ${check.error}`);
+    if (rawPubkey) {
+      const derived = await deriveCkbSecp256k1AddressFromPubkey(this.ckbPayoutClient, rawPubkey);
+      if (rawCkb && rawCkb !== derived.ckbAddress) {
+        throw new AuthError('Provided CKB address does not match signing public key');
       }
+      const challenge = await consumeAuthChallenge(tx, {
+        nonce,
+        walletAddress: derived.ckbAddress,
+        walletType: 'CKB_NATIVE',
+      });
+      if (!challenge) {
+        throw new AuthError('Wallet sign-in challenge is invalid, expired, or already used');
+      }
+      verifyCkbWalletOwnership({
+        walletPubkey: derived.walletPubkey,
+        message: challenge.message,
+        signature,
+      });
       return {
-        ckbAddress: check.address,
+        ckbAddress: derived.ckbAddress,
         walletType: 'CKB_NATIVE',
         evmAddress: null,
-        walletProvider: customProvider ?? 'ckb_address',
+        walletPubkey: derived.walletPubkey,
+        walletProvider: customProvider ?? 'ckb_wallet',
       };
     }
 
-    throw new ValidationError(
-      'Connect MetaMask / an EVM wallet or provide a valid CKB wallet address',
+    throw new AuthError(
+      'Unverified raw wallet addresses cannot sign in. Connect MetaMask / an EVM wallet or a signing CKB wallet.',
     );
   }
 
   async signInWithWallet(input: WalletLoginInput): Promise<WalletLoginResult> {
-    const resolved = await this.resolveExternalWallet(input);
     const trimmedShopName = input.shopName?.trim() || null;
     const token = `fp_sess_${randomBytes(32).toString('hex')}`;
     const expiresAt = new Date(Date.now() + this.sessionTtlSeconds * 1000);
 
     return withTransaction(this.pool, async (tx) => {
+      const resolved = await this.verifyAndConsumeWalletOwnership(tx, input);
       let user = await getUserByWalletAddress(tx, resolved.ckbAddress);
       const isNewUser = !user;
 
@@ -274,7 +445,7 @@ export class AuthService {
           role: input.role ?? 'BOTH',
           displayName: input.displayName?.trim() || trimmedShopName || `${resolved.walletProvider} User`,
           walletAddress: resolved.ckbAddress,
-          walletPubkey: null,
+          walletPubkey: resolved.walletPubkey,
           walletType: resolved.walletType,
           evmAddress: resolved.evmAddress,
           walletProvider: resolved.walletProvider,
@@ -283,7 +454,7 @@ export class AuthService {
       } else {
         user = (await updateUserWallet(tx, user.id, {
           walletAddress: resolved.ckbAddress,
-          walletPubkey: null,
+          walletPubkey: resolved.walletPubkey,
           walletType: resolved.walletType,
           evmAddress: resolved.evmAddress,
           walletProvider: resolved.walletProvider,
@@ -353,13 +524,12 @@ export class AuthService {
       throw new AuthError('User account not found');
     }
 
-    const resolved = await this.resolveExternalWallet(input);
-
     try {
       return await withTransaction(this.pool, async (tx) => {
+        const resolved = await this.verifyAndConsumeWalletOwnership(tx, input);
         const updatedUser = await updateUserWallet(tx, existing.id, {
           walletAddress: resolved.ckbAddress,
-          walletPubkey: null,
+          walletPubkey: resolved.walletPubkey,
           walletType: resolved.walletType,
           evmAddress: resolved.evmAddress,
           walletProvider: resolved.walletProvider,

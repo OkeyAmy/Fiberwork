@@ -2379,3 +2379,106 @@ export async function updatePaymentLink(
   );
   return res.rows[0] ? mapPaymentLinkRow(res.rows[0]) : null;
 }
+
+// ============================================================================
+// Auth Challenges (Single-Use Wallet Signature Nonces)
+// ============================================================================
+
+export interface AuthChallengeRecord {
+  nonce: string;
+  walletAddress: string;
+  walletType: WalletType;
+  message: string;
+  origin: string | null;
+  expiresAt: Date;
+  consumedAt: Date | null;
+  createdAt: Date;
+}
+
+interface AuthChallengeRow {
+  nonce: string;
+  wallet_address: string;
+  wallet_type: WalletType;
+  message: string;
+  origin: string | null;
+  expires_at: Date;
+  consumed_at: Date | null;
+  created_at: Date;
+}
+
+function mapAuthChallengeRow(row: AuthChallengeRow): AuthChallengeRecord {
+  return {
+    nonce: row.nonce,
+    walletAddress: row.wallet_address,
+    walletType: row.wallet_type,
+    message: row.message,
+    origin: row.origin,
+    expiresAt: row.expires_at,
+    consumedAt: row.consumed_at,
+    createdAt: row.created_at,
+  };
+}
+
+export interface CreateAuthChallengeInput {
+  nonce: string;
+  walletAddress: string;
+  walletType: WalletType;
+  message: string;
+  origin?: string | null;
+  expiresAt: Date;
+}
+
+export async function createAuthChallenge(
+  exec: QueryExecutor,
+  input: CreateAuthChallengeInput,
+): Promise<AuthChallengeRecord> {
+  const nonce = nonEmptyTextSchema.parse(input.nonce);
+  const walletAddress = nonEmptyTextSchema.parse(input.walletAddress);
+  const walletType = walletTypeSchema.parse(input.walletType);
+  const message = nonEmptyTextSchema.parse(input.message);
+  const res = await exec.query<AuthChallengeRow>(
+    `
+      INSERT INTO auth_challenges (
+        nonce, wallet_address, wallet_type, message, origin, expires_at
+      )
+      VALUES ($1, $2, $3, $4, $5, $6)
+      RETURNING *
+    `,
+    [nonce, walletAddress, walletType, message, input.origin?.trim() || null, input.expiresAt],
+  );
+  return mapAuthChallengeRow(res.rows[0]);
+}
+
+export async function consumeAuthChallenge(
+  exec: QueryExecutor,
+  input: { nonce: string; walletAddress: string; walletType: WalletType },
+): Promise<AuthChallengeRecord | null> {
+  const nonce = nonEmptyTextSchema.parse(input.nonce);
+  const walletAddress = nonEmptyTextSchema.parse(input.walletAddress);
+  const walletType = walletTypeSchema.parse(input.walletType);
+  const res = await exec.query<AuthChallengeRow>(
+    `
+      UPDATE auth_challenges
+      SET consumed_at = NOW()
+      WHERE nonce = $1
+        AND wallet_address = $2
+        AND wallet_type = $3
+        AND consumed_at IS NULL
+        AND expires_at > NOW()
+      RETURNING *
+    `,
+    [nonce, walletAddress, walletType],
+  );
+  return res.rows[0] ? mapAuthChallengeRow(res.rows[0]) : null;
+}
+
+export async function purgeExpiredAuthChallenges(exec: QueryExecutor): Promise<number> {
+  const res = await exec.query(
+    `
+      DELETE FROM auth_challenges
+      WHERE expires_at < NOW() - INTERVAL '1 hour'
+         OR consumed_at < NOW() - INTERVAL '1 hour'
+    `,
+  );
+  return res.rowCount ?? 0;
+}

@@ -794,10 +794,9 @@ const { session } = await fiberpay.createCheckout({
               </div>
 
               <div id="wd-wallet-guard" class="warning-box hidden">
-                <strong>Connect a CKB Wallet First</strong>
+                <strong>Connect &amp; Verify Wallet First</strong>
                 <p class="hint mt-sm">
-                  You must connect MetaMask (OmniLock) or a CKB wallet address before withdrawing to a
-                  bank account or to your wallet.
+                  Connect MetaMask (OmniLock) or a signing CKB wallet and sign the ownership challenge before withdrawing.
                 </p>
                 <div class="stack">
                   <button
@@ -805,18 +804,8 @@ const { session } = await fiberpay.createCheckout({
                     type="button"
                     class="btn btn-primary btn-sm"
                   >
-                    Connect MetaMask / Browser Wallet
+                    Connect &amp; Sign Wallet
                   </button>
-                  <div class="copy-row">
-                    <input
-                      id="wd-quick-connect-wallet"
-                      type="text"
-                      placeholder="Or paste CKB wallet address (ckt1... / ckb1...)"
-                    />
-                    <button id="btn-wd-quick-connect" type="button" class="btn btn-sm btn-secondary">
-                      Connect Address
-                    </button>
-                  </div>
                   <div id="wd-connect-feedback" class="feedback-line"></div>
                 </div>
               </div>
@@ -939,8 +928,8 @@ const { session } = await fiberpay.createCheckout({
       <div class="modal-card stack">
         <div class="card-head">
           <div>
-            <h2 id="wallet-modal-title">Connect Wallet</h2>
-            <div class="hint">MetaMask (CKB OmniLock), CKB browser wallets, or paste any CKB address</div>
+            <h2 id="wallet-modal-title">Connect &amp; Verify Wallet</h2>
+            <div class="hint">Sign a 1-time server challenge in MetaMask, mobile wallet dApp browsers, or CKB signing wallets</div>
           </div>
           <button id="btn-close-wallet-modal" type="button" class="btn btn-xs btn-ghost">
             Close
@@ -957,35 +946,17 @@ const { session } = await fiberpay.createCheckout({
         </button>
 
         <div class="stack">
-          <div class="divider-label">Browser EVM Wallets (MetaMask · Coinbase · Rabby · Brave)</div>
+          <div class="divider-label">EVM Wallets (MetaMask · OKX · Rabby · Trust · Coinbase)</div>
           <div id="wallet-modal-evm-list" class="wallet-providers-list"></div>
-          <label class="check-row">
-            <input id="wallet-modal-sign-checkbox" type="checkbox" checked />
-            <span>Sign verification message (EIP-191) to prove wallet ownership</span>
-          </label>
+          <div class="hint">
+            Cryptographic signature (EIP-191 <code>personal_sign</code> over a single-use server nonce) is always required to prove wallet ownership.
+          </div>
         </div>
 
         <div id="wallet-modal-ckb-section" class="stack hidden">
-          <div class="divider-label">Native CKB Wallets</div>
+          <div class="divider-label">Native CKB Signing Wallets</div>
           <div id="wallet-modal-ckb-list" class="wallet-providers-list"></div>
         </div>
-
-        <form id="wallet-modal-manual-form" class="stack">
-          <div class="divider-label">Paste Any CKB Address (JoyID, Ledger, CLI)</div>
-          <input
-            id="wallet-modal-ckb-input"
-            type="text"
-            placeholder="ckt1qzda0cr08m85... or ckb1..."
-          />
-          <div class="copy-row">
-            <input
-              id="wallet-modal-provider-input"
-              type="text"
-              placeholder="Optional wallet label (e.g. JoyID, Ledger)"
-            />
-            <button type="submit" class="btn btn-sm btn-primary">Connect Address</button>
-          </div>
-        </form>
 
         <div id="wallet-modal-feedback" class="feedback-line"></div>
       </div>

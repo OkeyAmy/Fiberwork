@@ -1,5 +1,6 @@
 import {
   deriveOmniLockFromEvmAddress,
+  ForbiddenError,
   type LndSendPaymentResult,
   OrderNotFoundError,
   OrderStateError,
@@ -153,6 +154,9 @@ export async function registerWalletRoutes(app: FastifyInstance, ctx: AppContext
   });
 
   app.post('/api/customer-wallet/fiber/pay', async (request) => {
+    if (ctx.config.ckbNetwork !== 'devnet') {
+      throw new ForbiddenError('Devnet customer Fiber payer is only available on devnet');
+    }
     if (!ctx.fiberPayer) {
       throw new ValidationError(
         'Devnet customer Fiber node is disabled on this deployment; pay the invoice with any Fiber wallet',
@@ -222,6 +226,9 @@ export async function registerWalletRoutes(app: FastifyInstance, ctx: AppContext
   });
 
   app.post('/api/customer-wallet/lightning/pay', async (request) => {
+    if (ctx.config.ckbNetwork !== 'devnet') {
+      throw new ForbiddenError('Devnet customer Lightning payer is only available on devnet');
+    }
     if (!ctx.lndCustomer || !ctx.lndHub || !ctx.swapHub) {
       throw new ValidationError(
         'Devnet customer Lightning wallet is disabled on this deployment; pay the invoice with any Bitcoin Lightning wallet',

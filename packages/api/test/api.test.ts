@@ -1,11 +1,47 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { ccc } from '@ckb-ccc/core';
 import { FiberPay, FiberPayError } from '@fiberpay/checkout-sdk';
 import { encodeScriptMoleculeHex, type HexString } from '@fiberpay/fiber-client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { loadApiConfig } from '../src/config.js';
 import { buildApp, type FiberPayApp } from '../src/server.js';
+
+const requireFromHere = createRequire(import.meta.url);
+const cccEntryPath = requireFromHere.resolve('@ckb-ccc/core');
+const { Wallet: EthersWallet } = requireFromHere(
+  requireFromHere.resolve('ethers', { paths: [cccEntryPath] }),
+) as { Wallet: { createRandom(): { address: string; signMessage(msg: string): Promise<string> } } };
+
+async function signedWalletLogin(
+  app: FiberPayApp,
+  wallet: { address: string; signMessage(msg: string): Promise<string> },
+  opts?: { shopName?: string; role?: 'CUSTOMER' | 'MERCHANT' | 'BOTH' },
+) {
+  const chRes = await app.inject({
+    method: 'POST',
+    url: '/api/auth/challenge',
+    payload: { evmAddress: wallet.address },
+  });
+  expect(chRes.statusCode).toBe(201);
+  const ch = chRes.json() as { nonce: string; message: string };
+  const signature = await wallet.signMessage(ch.message);
+  const loginRes = await app.inject({
+    method: 'POST',
+    url: '/api/auth/wallet-login',
+    payload: {
+      evmAddress: wallet.address,
+      walletProvider: 'MetaMask',
+      nonce: ch.nonce,
+      signature,
+      role: opts?.role ?? 'BOTH',
+      shopName: opts?.shopName,
+    },
+  });
+  return loginRes;
+}
 
 interface SseEventFrame {
   type: string;
@@ -154,9 +190,18 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
   let baseUrl: string;
   let devnetAddressA: string;
   let devnetAddressB: string;
+  let defaultAuthHeaders: Record<string, string>;
+  const adminApiKey = `fp_admin_test_${randomBytes(12).toString('hex')}`;
 
   beforeAll(async () => {
+    const config = loadApiConfig({
+      env: {
+        ...process.env,
+        ADMIN_API_KEY: adminApiKey,
+      },
+    });
     app = await buildApp({
+      config,
       runMigrationsOnStart: true,
       enablePoller: true,
       logger: false,
@@ -167,6 +212,10 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
       throw new Error('Failed to bind ephemeral port for API test server');
     }
     baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    const primaryLoginRes = await signedWalletLogin(app, EthersWallet.createRandom());
+    expect(primaryLoginRes.statusCode).toBe(201);
+    defaultAuthHeaders = { authorization: `Bearer ${primaryLoginRes.json().token as string}` };
 
     const client = await app.ctx.ckbPayoutClient.getActiveClient();
     const privKey = app.ctx.config.ckbPayoutPrivateKey;
@@ -240,6 +289,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const createAssetRes = await app.inject({
       method: 'POST',
       url: '/api/assets',
+      headers: { authorization: `Bearer ${adminApiKey}` },
       payload: {
         symbol: dynSymbol,
         name: 'Dynamic Test UDT',
@@ -290,6 +340,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const badAddrRes = await app.inject({
       method: 'POST',
       url: '/api/merchants',
+      headers: defaultAuthHeaders,
       payload: {
         businessName: 'Invalid Addr Store',
         category: 'Retail',
@@ -302,6 +353,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const badNubanRes = await app.inject({
       method: 'POST',
       url: '/api/merchants',
+      headers: defaultAuthHeaders,
       payload: {
         businessName: 'Invalid Bank Store',
         category: 'Retail',
@@ -314,6 +366,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const createRes = await app.inject({
       method: 'POST',
       url: '/api/merchants',
+      headers: defaultAuthHeaders,
       payload: {
         businessName: `A5 Api Shop ${Date.now()}`,
         category: 'Groceries & Provisions',
@@ -321,7 +374,6 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
         bankAccountNumber: '0123456789',
         bankAccountName: 'Mama Nkechi Store',
         walletAddress: devnetAddressA,
-        kybStatus: 'VERIFIED',
       },
     });
     expect(createRes.statusCode).toBe(201);
@@ -329,13 +381,14 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     expect(merchant.bankCode).toBe('058');
     expect(merchant.walletAddress).toBe(devnetAddressA);
 
-    const listRes = await app.inject({ method: 'GET', url: '/api/merchants' });
+    const listRes = await app.inject({ method: 'GET', url: '/api/merchants', headers: defaultAuthHeaders });
     expect(listRes.statusCode).toBe(200);
     expect(listRes.json().merchants.some((m: { id: string }) => m.id === merchant.id)).toBe(true);
 
     const badPatch = await app.inject({
       method: 'PATCH',
       url: `/api/merchants/${merchant.id}/payout-profile`,
+      headers: defaultAuthHeaders,
       payload: { walletAddress: 'not-a-ckb-address' },
     });
     expect(badPatch.statusCode).toBe(400);
@@ -343,6 +396,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const patchRes = await app.inject({
       method: 'PATCH',
       url: `/api/merchants/${merchant.id}/payout-profile`,
+      headers: defaultAuthHeaders,
       payload: { walletAddress: devnetAddressB },
     });
     expect(patchRes.statusCode).toBe(200);
@@ -353,11 +407,11 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const mRes = await app.inject({
       method: 'POST',
       url: '/api/merchants',
+      headers: defaultAuthHeaders,
       payload: {
         businessName: `A5 Fiber E2E ${Date.now()}`,
         category: 'Pharmacy',
         walletAddress: devnetAddressB,
-        kybStatus: 'VERIFIED',
       },
     });
     const merchantId = mRes.json().merchant.id as string;
@@ -365,7 +419,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     // 1. Real RUSD QR order via HTTP fetch
     const createOrderRes = await fetch(`${baseUrl}/api/orders`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...defaultAuthHeaders },
       body: JSON.stringify({
         merchantId,
         channel: 'QR',
@@ -432,6 +486,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const ckbOrderRes = await app.inject({
       method: 'POST',
       url: '/api/orders',
+      headers: defaultAuthHeaders,
       payload: {
         merchantId,
         channel: 'LINK',
@@ -454,6 +509,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const ledgerRes = await app.inject({
       method: 'GET',
       url: `/api/merchants/${merchantId}/ledger`,
+      headers: defaultAuthHeaders,
     });
     expect(ledgerRes.statusCode).toBe(200);
     const entries = ledgerRes.json().entries;
@@ -474,10 +530,10 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const mRes = await app.inject({
       method: 'POST',
       url: '/api/merchants',
+      headers: defaultAuthHeaders,
       payload: {
         businessName: `A5 Lightning Swap ${Date.now()}`,
         category: 'Electronics',
-        kybStatus: 'VERIFIED',
       },
     });
     const merchantId = mRes.json().merchant.id as string;
@@ -485,13 +541,13 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const createRes = await app.inject({
       method: 'POST',
       url: '/api/orders',
+      headers: defaultAuthHeaders,
       payload: {
         merchantId,
         channel: 'LINK',
         amountNgnKobo: '160000',
         assetSymbol: 'RUSD',
         rail: 'LIGHTNING',
-        swapSpreadBps: 40,
       },
     });
     expect(createRes.statusCode).toBe(201);
@@ -531,6 +587,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const ledgerRes = await app.inject({
       method: 'GET',
       url: `/api/merchants/${merchantId}/ledger`,
+      headers: defaultAuthHeaders,
     });
     expect(ledgerRes.statusCode).toBe(200);
     const entries = ledgerRes.json().entries;
@@ -541,13 +598,13 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const cancelOrderRes = await app.inject({
       method: 'POST',
       url: '/api/orders',
+      headers: defaultAuthHeaders,
       payload: {
         merchantId,
         channel: 'QR',
         amountNgn: '800',
         assetSymbol: 'RUSD',
         rail: 'LIGHTNING',
-        swapSpreadBps: 50,
       },
     });
     expect(cancelOrderRes.statusCode).toBe(201);
@@ -556,6 +613,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const cancelled = await app.inject({
       method: 'POST',
       url: `/api/orders/${cancelOrderId}/cancel`,
+      headers: defaultAuthHeaders,
     });
     expect(cancelled.statusCode).toBe(200);
     expect(cancelled.json().order.status).toBe('CANCELLED');
@@ -581,6 +639,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const mRes = await app.inject({
       method: 'POST',
       url: '/api/merchants',
+      headers: defaultAuthHeaders,
       payload: {
         businessName: `A5 Withdrawal Shop ${Date.now()}`,
         category: 'Fashion & Retail',
@@ -588,7 +647,6 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
         bankAccountNumber: '0123456789',
         bankAccountName: 'A5 Withdrawal Shop',
         walletAddress: devnetAddressB,
-        kybStatus: 'VERIFIED',
       },
     });
     expect(mRes.statusCode).toBe(201);
@@ -598,6 +656,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const ckbOrderRes = await app.inject({
       method: 'POST',
       url: '/api/orders',
+      headers: defaultAuthHeaders,
       payload: {
         merchantId,
         channel: 'QR',
@@ -615,6 +674,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const rusdOrderRes = await app.inject({
       method: 'POST',
       url: '/api/orders',
+      headers: defaultAuthHeaders,
       payload: {
         merchantId,
         channel: 'QR',
@@ -652,6 +712,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const overdraftRes = await app.inject({
       method: 'POST',
       url: '/api/withdrawals',
+      headers: defaultAuthHeaders,
       payload: {
         merchantId,
         destinationType: 'WALLET',
@@ -666,6 +727,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const walletWdRes = await app.inject({
       method: 'POST',
       url: '/api/withdrawals',
+      headers: defaultAuthHeaders,
       payload: {
         merchantId,
         destinationType: 'WALLET',
@@ -689,6 +751,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const bankWdRes = await app.inject({
       method: 'POST',
       url: '/api/withdrawals',
+      headers: defaultAuthHeaders,
       payload: {
         merchantId,
         destinationType: 'BANK',
@@ -709,6 +772,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const listWdRes = await app.inject({
       method: 'GET',
       url: `/api/withdrawals?merchantId=${merchantId}`,
+      headers: defaultAuthHeaders,
     });
     expect(listWdRes.statusCode).toBe(200);
     expect(listWdRes.json().withdrawals).toHaveLength(2);
@@ -716,6 +780,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const balRes = await app.inject({
       method: 'GET',
       url: `/api/merchants/${merchantId}/balance`,
+      headers: defaultAuthHeaders,
     });
     expect(balRes.statusCode).toBe(200);
     const ckbBal = balRes.json().balances.find((b: { assetSymbol: string }) => b.assetSymbol === 'CKB');
@@ -738,7 +803,8 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     expect((await app.inject({ method: 'POST', url: '/api/auth/signup', payload: {} })).statusCode).toBe(404);
     expect((await app.inject({ method: 'POST', url: '/api/auth/login', payload: {} })).statusCode).toBe(404);
 
-    const evmAddress = `0x${randomBytes(20).toString('hex')}`;
+    const evmWallet = EthersWallet.createRandom();
+    const evmAddress = evmWallet.address;
     const resolveRes = await app.inject({
       method: 'POST',
       url: '/api/wallet/resolve-evm',
@@ -747,15 +813,9 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     expect(resolveRes.statusCode).toBe(200);
     expect(resolveRes.json().ckbAddress).toMatch(/^ckt1/);
 
-    const loginRes = await app.inject({
-      method: 'POST',
-      url: '/api/auth/wallet-login',
-      payload: {
-        evmAddress,
-        walletProvider: 'MetaMask',
-        role: 'BOTH',
-        shopName: `Mama Chinedu Store ${uniq}`,
-      },
+    const loginRes = await signedWalletLogin(app, evmWallet, {
+      role: 'BOTH',
+      shopName: `Mama Chinedu Store ${uniq}`,
     });
     expect(loginRes.statusCode).toBe(201);
     const login = loginRes.json();
@@ -775,6 +835,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
 
     const merchantId = login.merchant.id as string;
     const token = login.token as string;
+    const merchantHeaders = { authorization: `Bearer ${token}` };
     const connectedCkbWallet = login.user.walletAddress as string;
 
     // Customer pays shop's auto-created open-amount Store QR (no preset price/balance needed)
@@ -793,6 +854,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const cOrd = await app.inject({
       method: 'POST',
       url: '/api/orders',
+      headers: merchantHeaders,
       payload: { merchantId, channel: 'LINK', amountNgn: '1600', assetSymbol: 'CKB', rail: 'FIBER' },
     });
     await app.inject({
@@ -805,7 +867,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const disconnectRes = await app.inject({
       method: 'POST',
       url: '/api/auth/disconnect-wallet',
-      headers: { authorization: `Bearer ${token}` },
+      headers: merchantHeaders,
     });
     expect(disconnectRes.statusCode).toBe(200);
     expect(disconnectRes.json().user.walletConnected).toBe(false);
@@ -814,6 +876,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const blockedWd = await app.inject({
       method: 'POST',
       url: '/api/withdrawals',
+      headers: merchantHeaders,
       payload: {
         merchantId,
         destinationType: 'BANK',
@@ -827,23 +890,18 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     expect(blockedWd.json().message).toMatch(/connect a ckb wallet/i);
 
     // Returning wallet sign-in restores session & re-binds merchant payout wallet
-    const walletReLoginRes = await app.inject({
-      method: 'POST',
-      url: '/api/auth/wallet-login',
-      payload: {
-        evmAddress,
-        walletProvider: 'MetaMask',
-      },
-    });
+    const walletReLoginRes = await signedWalletLogin(app, evmWallet);
     expect(walletReLoginRes.statusCode).toBe(200);
     expect(walletReLoginRes.json().isNewUser).toBe(false);
     expect(walletReLoginRes.json().user.id).toBe(login.user.id);
     expect(walletReLoginRes.json().merchants[0].walletAddress).toBe(connectedCkbWallet);
+    const refreshedHeaders = { authorization: `Bearer ${walletReLoginRes.json().token as string}` };
 
     // Inline bank withdrawal succeeds without pre-registered bank profile
     const inlineBankWd = await app.inject({
       method: 'POST',
       url: '/api/withdrawals',
+      headers: refreshedHeaders,
       payload: {
         merchantId,
         destinationType: 'BANK',
@@ -866,6 +924,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const l1WdRes = await app.inject({
       method: 'POST',
       url: '/api/withdrawals',
+      headers: refreshedHeaders,
       payload: {
         merchantId,
         destinationType: 'WALLET',
@@ -883,27 +942,16 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
 
   it('creates reusable Payment Links, serves /print/:slug, /s/:slug & /link/:slug with COOP/COEP, and executes customer link checkout', async () => {
     const uniq = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
-    const ownerRes = await app.inject({
-      method: 'POST',
-      url: '/api/auth/wallet-login',
-      payload: {
-        evmAddress: `0x${randomBytes(20).toString('hex')}`,
-        walletProvider: 'MetaMask',
-        role: 'MERCHANT',
-        shopName: `Ikeja Bookstore ${uniq}`,
-      },
+    const ownerRes = await signedWalletLogin(app, EthersWallet.createRandom(), {
+      role: 'MERCHANT',
+      shopName: `Ikeja Bookstore ${uniq}`,
     });
     expect(ownerRes.statusCode).toBe(201);
     const merchantId = ownerRes.json().merchant.id as string;
+    const ownerHeaders = { authorization: `Bearer ${ownerRes.json().token as string}` };
 
-    const custRes = await app.inject({
-      method: 'POST',
-      url: '/api/auth/wallet-login',
-      payload: {
-        evmAddress: `0x${randomBytes(20).toString('hex')}`,
-        walletProvider: 'MetaMask',
-        role: 'CUSTOMER',
-      },
+    const custRes = await signedWalletLogin(app, EthersWallet.createRandom(), {
+      role: 'CUSTOMER',
     });
     expect(custRes.statusCode).toBe(201);
     const customerToken = custRes.json().token as string;
@@ -911,6 +959,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const createLinkRes = await app.inject({
       method: 'POST',
       url: '/api/payment-links',
+      headers: ownerHeaders,
       payload: {
         merchantId,
         title: 'Store Counter QR',
@@ -989,6 +1038,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const mRes = await app.inject({
       method: 'POST',
       url: '/api/merchants',
+      headers: defaultAuthHeaders,
       payload: { businessName: `SDK Merchant ${Date.now()}` },
     });
     expect(mRes.statusCode).toBe(201);
@@ -997,6 +1047,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const keyRes = await app.inject({
       method: 'POST',
       url: `/api/merchants/${merchantId}/store-key`,
+      headers: defaultAuthHeaders,
     });
     expect(keyRes.statusCode).toBe(201);
     const storeKey = keyRes.json().storeKey as string;
@@ -1005,6 +1056,7 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const getMerchantRes = await app.inject({
       method: 'GET',
       url: `/api/merchants/${merchantId}`,
+      headers: defaultAuthHeaders,
     });
     expect(getMerchantRes.statusCode).toBe(200);
     expect(getMerchantRes.json().merchant.storeKeyHash).toBeUndefined();

@@ -1,6 +1,7 @@
 import {
   AuthError,
   ConflictError,
+  ForbiddenError,
   IdempotencyConflictError,
   InsufficientBalanceError,
   LndRestError,
@@ -81,6 +82,40 @@ export function sanitizeMerchant(
   }
   const { storeKeyHash: _redacted, ...rest } = merchant;
   return rest;
+}
+
+export function sanitizePublicMerchant(
+  merchant: MerchantRecord | null | undefined,
+): { id: string; slug: string | null; businessName: string; category: string } | null {
+  if (!merchant) {
+    return null;
+  }
+  return {
+    id: merchant.id,
+    slug: merchant.slug,
+    businessName: merchant.businessName,
+    category: merchant.category,
+  };
+}
+
+export function validateSafeRedirectUrl(rawUrl: string | null | undefined): string | null {
+  if (rawUrl === undefined || rawUrl === null) {
+    return null;
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return null;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new ValidationError('successUrl must be a valid http(s) URL');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new ValidationError('successUrl must use http:// or https:// protocol');
+  }
+  return parsed.toString();
 }
 
 /**
@@ -253,6 +288,16 @@ export function mapErrorToHttpResponse(err: unknown): {
       statusCode: 401,
       body: {
         error: 'UNAUTHORIZED',
+        message: err.message,
+      },
+    };
+  }
+
+  if (err instanceof ForbiddenError) {
+    return {
+      statusCode: 403,
+      body: {
+        error: 'FORBIDDEN',
         message: err.message,
       },
     };

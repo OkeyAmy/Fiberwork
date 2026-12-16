@@ -9,10 +9,11 @@ import {
   formatKoboAsNaira,
   renderQrPngDataUrl,
   resolveOrderAmountNgnKobo,
-  sanitizeMerchant,
+  sanitizePublicMerchant,
   sanitizeSwapOrder,
+  validateSafeRedirectUrl,
 } from '../serialize.js';
-import { optionalAuthSession } from './auth.js';
+import { optionalAuthSession, requireMerchantOwner } from './auth.js';
 
 const slugParamsSchema = z.object({
   slug: z
@@ -75,18 +76,24 @@ function escapeHtml(raw: string): string {
     .replace(/'/g, '&#39;');
 }
 
+const SAFE_HOST_HEADER_RE = /^(?:[a-zA-Z0-9.-]+|\[[0-9a-fA-F:]+\])(?::\d{1,5})?$/;
+
 export function resolveRequestOrigin(request: FastifyRequest, appOrigin?: string): string {
   if (appOrigin) {
     return appOrigin.replace(/\/+$/, '');
   }
   const fwdProto = request.headers['x-forwarded-proto'];
-  const proto =
+  const rawProto =
     typeof fwdProto === 'string' && fwdProto.trim()
-      ? fwdProto.split(',')[0].trim()
-      : request.protocol || 'http';
+      ? fwdProto.split(',')[0].trim().toLowerCase()
+      : (request.protocol || 'http').toLowerCase();
+  const proto = rawProto === 'https' ? 'https' : 'http';
   const hostHeader = request.headers.host;
-  if (typeof hostHeader === 'string' && hostHeader.trim()) {
-    return `${proto}://${hostHeader.trim()}`;
+  if (typeof hostHeader === 'string') {
+    const cleanHost = hostHeader.trim();
+    if (cleanHost && SAFE_HOST_HEADER_RE.test(cleanHost)) {
+      return `${proto}://${cleanHost}`;
+    }
   }
   return 'http://127.0.0.1:3001';
 }
@@ -140,7 +147,9 @@ export async function registerPaymentLinkRoutes(
 ): Promise<void> {
   app.post('/api/payment-links', async (request, reply) => {
     const body = createPaymentLinkBodySchema.parse(request.body);
+    await requireMerchantOwner(ctx, request, body.merchantId);
     const parsedAmount = resolveOptionalAmountKobo(body);
+    const safeSuccessUrl = validateSafeRedirectUrl(body.successUrl);
 
     const paymentLink = await ctx.paymentLinkService.createPaymentLink({
       merchantId: body.merchantId,
@@ -150,7 +159,7 @@ export async function registerPaymentLinkRoutes(
       assetSymbol: body.assetSymbol,
       defaultRail: body.defaultRail,
       slug: body.slug,
-      successUrl: body.successUrl ?? null,
+      successUrl: safeSuccessUrl,
     });
 
     const bundle = await serializePaymentLinkBundle(
@@ -171,6 +180,7 @@ export async function registerPaymentLinkRoutes(
         offset: z.coerce.number().int().min(0).optional(),
       })
       .parse(request.query);
+    await requireMerchantOwner(ctx, request, query.merchantId);
 
     const links = await ctx.paymentLinkService.listMerchantPaymentLinks(query.merchantId, {
       limit: query.limit,
@@ -201,7 +211,7 @@ export async function registerPaymentLinkRoutes(
 
     return {
       paymentLink: link,
-      merchant: sanitizeMerchant(merchant),
+      merchant: sanitizePublicMerchant(merchant),
       ...bundle,
       assets,
       rates: ctx.rates,
@@ -210,8 +220,15 @@ export async function registerPaymentLinkRoutes(
 
   app.patch('/api/payment-links/:slug', async (request) => {
     const { slug } = slugParamsSchema.parse(request.params);
+    const existing = await ctx.paymentLinkService.getPaymentLinkBySlug(slug);
+    if (!existing) {
+      throw new PaymentLinkNotFoundError(slug);
+    }
+    await requireMerchantOwner(ctx, request, existing.merchantId);
     const body = patchPaymentLinkBodySchema.parse(request.body);
     const parsedAmount = resolveOptionalAmountKobo(body);
+    const safeSuccessUrl =
+      body.successUrl === undefined ? undefined : validateSafeRedirectUrl(body.successUrl);
 
     const updated = await ctx.paymentLinkService.updatePaymentLink(slug, {
       title: body.title,
@@ -220,7 +237,7 @@ export async function registerPaymentLinkRoutes(
       assetSymbol: body.assetSymbol,
       defaultRail: body.defaultRail,
       active: body.active,
-      successUrl: body.successUrl,
+      successUrl: safeSuccessUrl,
     });
 
     const bundle = await serializePaymentLinkBundle(
@@ -279,7 +296,7 @@ export async function registerPaymentLinkRoutes(
     const decimals = asset?.decimals ?? 8;
     return reply.code(201).send({
       order,
-      merchant: sanitizeMerchant(merchant),
+      merchant: sanitizePublicMerchant(merchant),
       paymentLink: link,
       swapOrder: sanitizeSwapOrder(swapOrder),
       ...qrFields,

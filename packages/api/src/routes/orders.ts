@@ -1,4 +1,4 @@
-import { MerchantNotFoundError, OrderNotFoundError } from '@fiberpay/core';
+import { OrderNotFoundError } from '@fiberpay/core';
 import { getAssetBySymbol, listVerificationEventsByOrder, orderStatusSchema } from '@fiberpay/db';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -10,10 +10,12 @@ import {
   jsonSafe,
   resolveOrderAmountNgnKobo,
   sanitizeMerchant,
+  sanitizePublicMerchant,
   sanitizeSwapOrder,
+  validateSafeRedirectUrl,
 } from '../serialize.js';
 import type { OrderSseEvent } from '../sse.js';
-import { optionalAuthSession } from './auth.js';
+import { requireMerchantOwner } from './auth.js';
 
 const uuidParamsSchema = z.object({
   id: z.string().uuid('Expected valid order UUID'),
@@ -30,7 +32,6 @@ const createOrderBodySchema = z.object({
     .min(1, 'assetSymbol is required')
     .transform((s) => s.toUpperCase()),
   rail: z.enum(['FIBER', 'LIGHTNING']).default('FIBER'),
-  swapSpreadBps: z.coerce.number().int().optional(),
   externalOrderRef: z.string().trim().max(128).optional(),
   successUrl: z.string().trim().max(500).optional(),
   idempotencyKey: z.string().trim().max(128).optional(),
@@ -46,12 +47,13 @@ const listOrdersQuerySchema = z.object({
 export async function registerOrderRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
   app.post('/api/orders', async (request, reply) => {
     const body = createOrderBodySchema.parse(request.body);
+    const { auth } = await requireMerchantOwner(ctx, request, body.merchantId);
     const amountNgnKobo = resolveOrderAmountNgnKobo({
       amountNgnKobo: body.amountNgnKobo,
       amountNgn: body.amountNgn,
     });
+    const safeSuccessUrl = validateSafeRedirectUrl(body.successUrl);
 
-    const auth = await optionalAuthSession(ctx, request);
     const headerIdem = request.headers['idempotency-key'];
     const idempotencyKey =
       body.idempotencyKey?.trim() ||
@@ -64,10 +66,10 @@ export async function registerOrderRoutes(app: FastifyInstance, ctx: AppContext)
       amountNgnKobo,
       assetSymbol: body.assetSymbol,
       rail: body.rail,
-      swapSpreadBps: body.swapSpreadBps,
-      payerUserId: auth?.user.id ?? null,
+      swapSpreadBps: body.rail === 'LIGHTNING' ? ctx.config.lightningSwapSpreadBps : undefined,
+      payerUserId: auth.user.id,
       externalOrderRef: body.externalOrderRef ?? null,
-      successUrl: body.successUrl ?? null,
+      successUrl: safeSuccessUrl,
       idempotencyKey,
     });
 
@@ -98,10 +100,7 @@ export async function registerOrderRoutes(app: FastifyInstance, ctx: AppContext)
 
   app.get('/api/orders', async (request) => {
     const query = listOrdersQuerySchema.parse(request.query);
-    const merchant = await ctx.merchantService.getMerchant(query.merchantId);
-    if (!merchant) {
-      throw new MerchantNotFoundError(query.merchantId);
-    }
+    await requireMerchantOwner(ctx, request, query.merchantId);
     const orders = await ctx.orderService.listMerchantOrders(query.merchantId, {
       status: query.status,
       limit: query.limit,
@@ -130,7 +129,7 @@ export async function registerOrderRoutes(app: FastifyInstance, ctx: AppContext)
     const decimals = asset?.decimals ?? 8;
     return {
       order,
-      merchant: sanitizeMerchant(merchant),
+      merchant: sanitizePublicMerchant(merchant),
       verificationEvents,
       swapOrder: sanitizeSwapOrder(swapOrder),
       ...qrFields,
@@ -174,6 +173,11 @@ export async function registerOrderRoutes(app: FastifyInstance, ctx: AppContext)
 
   app.post('/api/orders/:id/cancel', async (request) => {
     const { id } = uuidParamsSchema.parse(request.params);
+    const existing = await ctx.orderService.getOrder(id);
+    if (!existing) {
+      throw new OrderNotFoundError(id);
+    }
+    await requireMerchantOwner(ctx, request, existing.merchantId);
     const order = await ctx.orderService.cancelOrder(id);
     const swapOrder =
       ctx.swapHub && order.rail === 'LIGHTNING' ? await ctx.swapHub.getSwapOrder(order.id) : null;

@@ -31,6 +31,7 @@ export interface ApiConfig {
   swapPreimageSecret: string;
   vaspApiUrl?: string;
   vaspApiKey?: string;
+  adminApiKey?: string;
   pollerIntervalMs: number;
   envFilePath: string | null;
 }
@@ -158,6 +159,7 @@ const configSchema = z.object({
   swapPreimageSecret: z.string().trim(),
   vaspApiUrl: z.string().trim().regex(HTTP_URL_RE, 'VASP_API_URL must be an http(s) URL').optional(),
   vaspApiKey: z.string().trim().min(1).optional(),
+  adminApiKey: z.string().trim().min(16, 'ADMIN_API_KEY must be at least 16 characters').optional(),
   pollerIntervalMs: z.coerce.number().int().min(200).max(60_000),
 });
 
@@ -216,6 +218,7 @@ export function loadApiConfig(options?: {
     swapPreimageSecret: env.SWAP_PREIMAGE_SECRET ?? '',
     vaspApiUrl: optionalNonEmpty(env.VASP_API_URL),
     vaspApiKey: optionalNonEmpty(env.VASP_API_KEY),
+    adminApiKey: optionalNonEmpty(env.ADMIN_API_KEY),
     pollerIntervalMs: optionalNonEmpty(env.ORDER_POLLER_INTERVAL_MS) ?? '1500',
   });
 

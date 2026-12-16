@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { ccc } from '@ckb-ccc/core';
 import { createDbPool, runMigrations, type Pool } from '@fiberpay/db';
@@ -8,9 +9,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   AuthError,
   AuthService,
-  ConflictError,
   IdempotencyConflictError,
 } from '../src/auth.js';
+
+const requireFromHere = createRequire(import.meta.url);
+const cccEntryPath = requireFromHere.resolve('@ckb-ccc/core');
+const { Wallet: EthersWallet } = requireFromHere(
+  requireFromHere.resolve('ethers', { paths: [cccEntryPath] }),
+) as { Wallet: { createRandom(): { address: string; signMessage(msg: string): Promise<string> } } };
 import { SandboxNigeriaVaspAdapter } from '../src/offramp.js';
 import {
   OrderService,
@@ -166,15 +172,54 @@ describe('AuthService, wallet-gated withdrawals, PaymentLinkService & idempotent
     await pool.end();
   });
 
-  it('signs in with MetaMask OmniLock (zero email), auto-creates Store QR, gates disconnected payouts, and pays bank + L1 CKB', async () => {
+  it('signs in with MetaMask OmniLock (signed nonce, zero email), blocks unsigned/replay, auto-creates Store QR, gates disconnected payouts, and pays bank + L1 CKB', async () => {
     const uniq = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
-    const evmAddress = `0x${randomBytes(20).toString('hex')}`;
+    const evmWallet = EthersWallet.createRandom();
+    const evmAddress = evmWallet.address;
+
+    // Unsigned login MUST fail with AuthError
+    await expect(
+      authService.signInWithWallet({
+        evmAddress,
+        walletProvider: 'MetaMask',
+        role: 'BOTH',
+        shopName: `Kemi Shop ${uniq}`,
+      }),
+    ).rejects.toBeInstanceOf(AuthError);
+
+    const ch1 = await authService.createWalletChallenge({ evmAddress, origin: 'http://localhost:3001' });
+    const sig1 = await evmWallet.signMessage(ch1.message);
+
+    // Wrong wallet signature on ch1 MUST fail and NOT consume ch1
+    const otherWallet = EthersWallet.createRandom();
+    const badSig = await otherWallet.signMessage(ch1.message);
+    await expect(
+      authService.signInWithWallet({
+        evmAddress,
+        walletProvider: 'MetaMask',
+        nonce: ch1.nonce,
+        signature: badSig,
+      }),
+    ).rejects.toBeInstanceOf(AuthError);
+
     const login = await authService.signInWithWallet({
       evmAddress,
       walletProvider: 'MetaMask',
+      nonce: ch1.nonce,
+      signature: sig1,
       role: 'BOTH',
       shopName: `Kemi Shop ${uniq}`,
     });
+
+    // Replaying the same nonce+signature MUST fail with AuthError
+    await expect(
+      authService.signInWithWallet({
+        evmAddress,
+        walletProvider: 'MetaMask',
+        nonce: ch1.nonce,
+        signature: sig1,
+      }),
+    ).rejects.toBeInstanceOf(AuthError);
 
     expect(login.isNewUser).toBe(true);
     expect(login.token).toMatch(/^fp_sess_/);
@@ -238,10 +283,14 @@ describe('AuthService, wallet-gated withdrawals, PaymentLinkService & idempotent
       }),
     ).rejects.toBeInstanceOf(ValidationError);
 
-    // Returning wallet sign-in restores session & re-links shop payout wallet
+    // Returning wallet sign-in with fresh signed challenge restores session & re-links shop payout wallet
+    const ch2 = await authService.createWalletChallenge({ evmAddress, origin: 'http://localhost:3001' });
+    const sig2 = await evmWallet.signMessage(ch2.message);
     const restored = await authService.signInWithWallet({
       evmAddress,
       walletProvider: 'MetaMask',
+      nonce: ch2.nonce,
+      signature: sig2,
     });
     expect(restored.isNewUser).toBe(false);
     expect(restored.user.id).toBe(login.user.id);
@@ -279,34 +328,53 @@ describe('AuthService, wallet-gated withdrawals, PaymentLinkService & idempotent
     const l1Status = await mineDevnetAndConfirmTx(devnet.ckb.rpc_url, l1Withdrawal.l1TxHash!);
     expect(l1Status).toBe('committed');
 
-    // Switch to native CKB wallet
+    // Switch to native CKB wallet with real CKB secp256k1 signature proof
     const nativeSigner = new ccc.SignerCkbPrivateKey(
       ckbPayoutClient.client,
       `0x${randomBytes(32).toString('hex')}`,
     );
     const nativeCkbAddress = await nativeSigner.getRecommendedAddress();
-    const switched = await authService.connectWallet(login.user.id, {
+    const nativePubkey = ccc.hexFrom(ccc.bytesFrom(nativeSigner.publicKey));
+    const chCkb = await authService.createWalletChallenge({
+      walletPubkey: nativePubkey,
       walletAddress: nativeCkbAddress,
-      walletProvider: 'JoyID',
+      origin: 'http://localhost:3001',
+    });
+    const ckbSig = await nativeSigner.signMessageRaw(chCkb.message);
+    const switched = await authService.connectWallet(login.user.id, {
+      walletPubkey: nativePubkey,
+      walletAddress: nativeCkbAddress,
+      walletProvider: 'CKB Signer',
+      nonce: chCkb.nonce,
+      signature: ckbSig,
     });
     expect(switched.user.walletConnected).toBe(true);
     expect(switched.user.walletType).toBe('CKB_NATIVE');
     expect(switched.user.evmAddress).toBeNull();
+    expect(switched.user.walletPubkey).toBe(nativePubkey.toLowerCase());
     expect(switched.user.walletAddress).toBe(nativeCkbAddress);
     expect(switched.merchants[0]?.walletAddress).toBe(nativeCkbAddress);
   }, 60_000);
 
   it('creates fixed/open Payment Links, enforces order idempotency, and issues Store API keys', async () => {
     const uniq = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+    const ownerWallet = EthersWallet.createRandom();
+    const ownerCh = await authService.createWalletChallenge({ evmAddress: ownerWallet.address });
     const ownerLogin = await authService.signInWithWallet({
-      evmAddress: `0x${randomBytes(20).toString('hex')}`,
+      evmAddress: ownerWallet.address,
       walletProvider: 'MetaMask',
+      nonce: ownerCh.nonce,
+      signature: await ownerWallet.signMessage(ownerCh.message),
       role: 'MERCHANT',
       shopName: `Jollof Express ${uniq}`,
     });
+    const customerWallet = EthersWallet.createRandom();
+    const customerCh = await authService.createWalletChallenge({ evmAddress: customerWallet.address });
     const customerLogin = await authService.signInWithWallet({
-      evmAddress: `0x${randomBytes(20).toString('hex')}`,
+      evmAddress: customerWallet.address,
       walletProvider: 'MetaMask',
+      nonce: customerCh.nonce,
+      signature: await customerWallet.signMessage(customerCh.message),
       role: 'CUSTOMER',
     });
 

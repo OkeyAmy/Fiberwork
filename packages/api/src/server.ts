@@ -236,9 +236,59 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FiberPayA
       trustProxy: config.trustProxy,
     });
 
+    const allowedOrigins = new Set<string>();
+    if (config.appOrigin) {
+      allowedOrigins.add(config.appOrigin.replace(/\/+$/, ''));
+    }
+    const localOriginRe = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i;
+
     await app.register(cors, {
-      origin: true,
+      origin: (origin, cb) => {
+        if (!origin) {
+          cb(null, true);
+          return;
+        }
+        const normalized = origin.replace(/\/+$/, '');
+        if (allowedOrigins.has(normalized)) {
+          cb(null, true);
+          return;
+        }
+        if (config.ckbNetwork === 'devnet' && localOriginRe.test(normalized)) {
+          cb(null, true);
+          return;
+        }
+        cb(null, false);
+      },
       methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    });
+
+    const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+    const RATE_WINDOW_MS = 60_000;
+    app.addHook('onRequest', async (request, reply) => {
+      const pathOnly = request.url.split('?', 1)[0] ?? '/';
+      let limit = 0;
+      if (pathOnly.startsWith('/api/auth/')) {
+        limit = 120;
+      } else if (pathOnly === '/api/withdrawals' && request.method === 'POST') {
+        limit = 60;
+      }
+      if (limit === 0) {
+        return;
+      }
+      const now = Date.now();
+      const bucketKey = `${request.ip}:${pathOnly.startsWith('/api/auth/') ? 'auth' : 'withdraw'}`;
+      let entry = rateBuckets.get(bucketKey);
+      if (!entry || now >= entry.resetAt) {
+        entry = { count: 0, resetAt: now + RATE_WINDOW_MS };
+        rateBuckets.set(bucketKey, entry);
+      }
+      entry.count += 1;
+      if (entry.count > limit) {
+        return reply.code(429).send({
+          error: 'RATE_LIMITED',
+          message: 'Too many requests; retry shortly',
+        });
+      }
     });
 
     app.addHook('preSerialization', async (_request, _reply, payload) => {

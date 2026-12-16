@@ -62,6 +62,13 @@ export class AuthError extends Error {
   }
 }
 
+export class ForbiddenError extends Error {
+  constructor(message = 'You do not have permission to access this resource') {
+    super(message);
+    this.name = 'ForbiddenError';
+  }
+}
+
 export class ConflictError extends Error {
   constructor(message: string) {
     super(message);

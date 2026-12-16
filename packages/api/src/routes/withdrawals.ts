@@ -1,6 +1,5 @@
 import {
   convertAssetToNgnKobo,
-  MerchantNotFoundError,
   UnsupportedAssetError,
   ValidationError,
 } from '@fiberpay/core';
@@ -13,6 +12,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import { formatAssetUnits, formatKoboAsNaira } from '../serialize.js';
+import { requireMerchantOwner } from './auth.js';
 
 const quoteWithdrawalBodySchema = z.object({
   merchantId: z.string().uuid().optional(),
@@ -117,6 +117,7 @@ export async function registerWithdrawalRoutes(
 
   app.post('/api/withdrawals', async (request, reply) => {
     const body = createWithdrawalBodySchema.parse(request.body);
+    await requireMerchantOwner(ctx, request, body.merchantId);
     const amountAssetStr = parsePositiveUint128String(body.amountAsset, 'amountAsset');
     const withdrawal = await ctx.withdrawalService.requestWithdrawal({
       merchantId: body.merchantId,
@@ -133,10 +134,7 @@ export async function registerWithdrawalRoutes(
 
   app.get('/api/withdrawals', async (request) => {
     const query = listWithdrawalsQuerySchema.parse(request.query);
-    const merchant = await ctx.merchantService.getMerchant(query.merchantId);
-    if (!merchant) {
-      throw new MerchantNotFoundError(query.merchantId);
-    }
+    await requireMerchantOwner(ctx, request, query.merchantId);
     const withdrawals = await ctx.withdrawalService.listMerchantWithdrawals(query.merchantId, {
       status: query.status,
       limit: query.limit,

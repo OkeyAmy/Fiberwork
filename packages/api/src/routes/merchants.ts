@@ -1,10 +1,10 @@
-import { AuthError, convertAssetToNgnKobo, MerchantNotFoundError } from '@fiberpay/core';
+import { convertAssetToNgnKobo } from '@fiberpay/core';
 import { getAssetBySymbol, listAssets } from '@fiberpay/db';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import { formatAssetUnits, formatKoboAsNaira, sanitizeMerchant } from '../serialize.js';
-import { optionalAuthSession } from './auth.js';
+import { requireAuthSession, requireMerchantOwner } from './auth.js';
 
 const uuidParamsSchema = z.object({
   id: z.string().uuid('Expected valid merchant UUID'),
@@ -22,7 +22,6 @@ const createMerchantBodySchema = z.object({
   bankAccountNumber: z.string().trim().nullable().optional(),
   bankAccountName: z.string().trim().nullable().optional(),
   walletAddress: z.string().trim().nullable().optional(),
-  kybStatus: z.enum(['PENDING', 'VERIFIED', 'REJECTED']).optional(),
 });
 
 const updatePayoutProfileBodySchema = z
@@ -33,7 +32,6 @@ const updatePayoutProfileBodySchema = z
     bankAccountNumber: z.string().trim().nullable().optional(),
     bankAccountName: z.string().trim().nullable().optional(),
     walletAddress: z.string().trim().nullable().optional(),
-    kybStatus: z.enum(['PENDING', 'VERIFIED', 'REJECTED']).optional(),
   })
   .refine((val) => Object.keys(val).length > 0, {
     message: 'At least one payout profile field must be provided',
@@ -41,32 +39,35 @@ const updatePayoutProfileBodySchema = z
 
 export async function registerMerchantRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
   app.post('/api/merchants', async (request, reply) => {
+    const auth = await requireAuthSession(ctx, request);
     const body = createMerchantBodySchema.parse(request.body);
-    const auth = await optionalAuthSession(ctx, request);
     const merchant = await ctx.merchantService.registerMerchant({
       ...body,
-      ownerUserId: auth?.user.id ?? null,
+      walletAddress: body.walletAddress ?? auth.user.walletAddress ?? null,
+      ownerUserId: auth.user.id,
+      kybStatus: 'PENDING',
     });
     return reply.code(201).send({ merchant: sanitizeMerchant(merchant) });
   });
 
   app.get('/api/merchants', async (request) => {
+    const auth = await requireAuthSession(ctx, request);
     const query = paginationQuerySchema.parse(request.query);
-    const merchants = await ctx.merchantService.listMerchants(query);
-    return { merchants: merchants.map((m) => sanitizeMerchant(m)) };
+    const offset = query.offset ?? 0;
+    const limit = query.limit ?? 100;
+    const sliced = auth.merchants.slice(offset, offset + limit);
+    return { merchants: sliced.map((m) => sanitizeMerchant(m)) };
   });
 
   app.get('/api/merchants/:id', async (request) => {
     const { id } = uuidParamsSchema.parse(request.params);
-    const merchant = await ctx.merchantService.getMerchant(id);
-    if (!merchant) {
-      throw new MerchantNotFoundError(id);
-    }
+    const { merchant } = await requireMerchantOwner(ctx, request, id);
     return { merchant: sanitizeMerchant(merchant) };
   });
 
   app.patch('/api/merchants/:id/payout-profile', async (request) => {
     const { id } = uuidParamsSchema.parse(request.params);
+    await requireMerchantOwner(ctx, request, id);
     const body = updatePayoutProfileBodySchema.parse(request.body);
     const merchant = await ctx.merchantService.updatePayoutProfile(id, body);
     return { merchant: sanitizeMerchant(merchant) };
@@ -74,14 +75,7 @@ export async function registerMerchantRoutes(app: FastifyInstance, ctx: AppConte
 
   app.post('/api/merchants/:id/store-key', async (request, reply) => {
     const { id } = uuidParamsSchema.parse(request.params);
-    const existing = await ctx.merchantService.getMerchant(id);
-    if (!existing) {
-      throw new MerchantNotFoundError(id);
-    }
-    const auth = await optionalAuthSession(ctx, request);
-    if (auth && existing.ownerUserId && existing.ownerUserId !== auth.user.id) {
-      throw new AuthError('You do not own this store');
-    }
+    await requireMerchantOwner(ctx, request, id);
     const issued = await ctx.authService.issueStoreKey(id);
     return reply.code(201).send({
       storeKey: issued.storeKey,
@@ -92,6 +86,7 @@ export async function registerMerchantRoutes(app: FastifyInstance, ctx: AppConte
 
   app.get('/api/merchants/:id/ledger', async (request) => {
     const { id } = uuidParamsSchema.parse(request.params);
+    await requireMerchantOwner(ctx, request, id);
     const query = paginationQuerySchema
       .extend({
         assetSymbol: z
@@ -110,6 +105,7 @@ export async function registerMerchantRoutes(app: FastifyInstance, ctx: AppConte
 
   app.get('/api/merchants/:id/balance', async (request) => {
     const { id } = uuidParamsSchema.parse(request.params);
+    await requireMerchantOwner(ctx, request, id);
     const query = z
       .object({
         assetSymbol: z
