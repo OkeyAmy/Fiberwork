@@ -129,22 +129,16 @@
       </nav>
 
       <main class="screens-container">
-        <!-- SCREEN 1: WALLET-FIRST SIGN IN, OPTIONAL EMAIL & SHOP SETUP -->
+        <!-- SCREEN 1: WALLET SIGN IN & SHOP SETUP -->
         <section id="screen-onboarding" class="screen active" aria-label="Account and Shop Setup">
           <div id="auth-logged-out-card" class="card">
             <div class="card-head">
-              <h2>Wallet Sign In &amp; Shop Setup</h2>
-              <div class="segmented" id="auth-mode-toggle">
-                <button type="button" class="seg-btn active" data-auth-mode="wallet">
-                  Connect Wallet
-                </button>
-                <button type="button" class="seg-btn" data-auth-mode="signup">Email Sign Up</button>
-                <button type="button" class="seg-btn" data-auth-mode="login">Email Sign In</button>
-              </div>
+              <h2>Connect Wallet to Start</h2>
+              <span class="badge badge-paid">Wallet Sign-In</span>
             </div>
             <p class="hint">
-              Sign in directly with MetaMask (CKB OmniLock) or any CKB wallet—no email needed.
-              Optionally enter a shop name to generate an open-amount Store Counter QR right away.
+              Sign in directly with MetaMask (CKB OmniLock) or any CKB wallet. Optionally enter a
+              shop name to generate an open-amount Store Counter QR right away.
             </p>
 
             <div id="auth-wallet-panel" class="stack">
@@ -171,91 +165,17 @@
                 </label>
               </div>
               <button id="btn-wallet-signin-open" type="button" class="btn btn-primary btn-block">
-                Connect MetaMask / CKB Wallet to Sign In
+                Connect MetaMask / CKB Wallet
               </button>
               <div id="wallet-signin-feedback" class="feedback-line"></div>
             </div>
-
-            <form id="auth-signup-form" class="stack hidden">
-              <div class="form-grid-2">
-                <label class="field">
-                  <span>Email Address</span>
-                  <input id="auth-signup-email" type="email" placeholder="owner@shop.ng" required />
-                </label>
-                <label class="field">
-                  <span>Password (8+ chars)</span>
-                  <input
-                    id="auth-signup-password"
-                    type="password"
-                    minlength="8"
-                    placeholder="At least 8 characters"
-                    required
-                  />
-                </label>
-              </div>
-              <div class="form-grid-2">
-                <label class="field">
-                  <span>Account Type</span>
-                  <select id="auth-signup-role">
-                    <option value="BOTH">Business Owner &amp; Customer</option>
-                    <option value="MERCHANT">Business Owner</option>
-                    <option value="CUSTOMER">Customer</option>
-                  </select>
-                </label>
-                <label class="field">
-                  <span>Display Name (Optional)</span>
-                  <input id="auth-signup-name" type="text" placeholder="e.g. Kemi Adebayo" />
-                </label>
-              </div>
-              <div id="auth-signup-shop-fields" class="form-grid-2">
-                <label class="field">
-                  <span>Shop Name</span>
-                  <input
-                    id="auth-signup-shop-name"
-                    type="text"
-                    placeholder="e.g. Mama Nkechi Provisions"
-                  />
-                </label>
-                <label class="field">
-                  <span>Shop Category</span>
-                  <select id="auth-signup-category">
-                    <option value="General Retail">General Retail</option>
-                    <option value="Groceries & Provisions">Groceries &amp; Provisions</option>
-                    <option value="Restaurant & Food">Restaurant &amp; Food</option>
-                    <option value="Pharmacy & Health">Pharmacy &amp; Health</option>
-                    <option value="Fashion & Retail">Fashion &amp; Retail</option>
-                    <option value="Electronics">Electronics</option>
-                    <option value="Digital Services">Digital Services</option>
-                  </select>
-                </label>
-              </div>
-              <button type="submit" class="btn btn-primary btn-block">
-                Create Account
-              </button>
-              <div id="auth-signup-feedback" class="feedback-line"></div>
-            </form>
-
-            <form id="auth-login-form" class="stack hidden">
-              <div class="form-grid-2">
-                <label class="field">
-                  <span>Email Address</span>
-                  <input id="auth-login-email" type="email" placeholder="owner@shop.ng" required />
-                </label>
-                <label class="field">
-                  <span>Password</span>
-                  <input id="auth-login-password" type="password" placeholder="Password" required />
-                </label>
-              </div>
-              <button type="submit" class="btn btn-primary btn-block">Sign In with Email</button>
-              <div id="auth-login-feedback" class="feedback-line"></div>
-            </form>
           </div>
 
           <div id="auth-account-card" class="card hidden">
             <div class="card-head">
               <div>
-                <h2 id="account-email-title">Signed In</h2>
-                <div class="hint" id="account-role-subtitle">Account</div>
+                <h2 id="account-title">Signed In</h2>
+                <div class="hint" id="account-role-subtitle">Wallet Account</div>
               </div>
               <button id="btn-auth-logout" type="button" class="btn btn-xs btn-ghost">Sign Out</button>
             </div>

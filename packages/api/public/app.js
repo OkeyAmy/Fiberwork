@@ -349,7 +349,7 @@ function switchScreen(screen, opts = {}) {
 }
 
 // ============================================================================
-// Email Auth & External Wallet (MetaMask OmniLock / CKB)
+// Wallet-First Session & External Wallet (MetaMask OmniLock / CKB)
 // ============================================================================
 
 function saveAuthToken(token) {
@@ -432,13 +432,12 @@ function renderAuthCard() {
 
   const titleText =
     user.displayName ||
-    user.email ||
     (user.evmAddress ? shortId(user.evmAddress, 8, 6) : null) ||
     (user.walletAddress ? shortId(user.walletAddress, 10, 8) : null) ||
     'Connected Account';
-  document.getElementById('account-email-title').textContent = titleText;
+  document.getElementById('account-title').textContent = titleText;
   document.getElementById('account-role-subtitle').textContent = `${
-    user.email || 'Wallet Sign-In (No Email)'
+    user.walletProvider || 'Connected Wallet'
   } · ${user.role}`;
 
   const statusBadge = user.walletConnected
@@ -586,8 +585,12 @@ async function persistConnectedWallet(payload) {
 
 async function disconnectConnectedWallet() {
   if (state.auth.user) {
-    const res = await apiJson('/api/auth/disconnect-wallet', { method: 'POST' });
-    state.auth.user = res.user;
+    await apiJson('/api/auth/disconnect-wallet', { method: 'POST' }).catch(() => {});
+    await apiJson('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    saveAuthToken('');
+    state.auth.user = null;
+    state.auth.ownedMerchants = [];
+    state.auth.recentCustomerOrders = [];
   } else {
     const active = getActiveMerchant();
     if (active?.walletAddress) {
@@ -600,6 +603,7 @@ async function disconnectConnectedWallet() {
   saveGuestWallet(null);
   await refreshMerchants();
   renderAuthCard();
+  renderCustomerHistory();
   renderWithdrawalWalletGuard();
   renderWalletTopbarPill();
   renderWalletModalBody();
@@ -1857,95 +1861,8 @@ function bindEvents() {
     }
   });
 
-  // Screen 1: Wallet-First Sign In & Optional Email Auth
-  document.getElementById('auth-mode-toggle').addEventListener('click', (e) => {
-    const btn = e.target.closest('button[data-auth-mode]');
-    if (!btn) return;
-    const mode = btn.dataset.authMode;
-    document.querySelectorAll('#auth-mode-toggle .seg-btn').forEach((b) => {
-      b.classList.toggle('active', b === btn);
-    });
-    document.getElementById('auth-wallet-panel').classList.toggle('hidden', mode !== 'wallet');
-    document.getElementById('auth-signup-form').classList.toggle('hidden', mode !== 'signup');
-    document.getElementById('auth-login-form').classList.toggle('hidden', mode !== 'login');
-  });
-
+  // Screen 1: Wallet-First Sign In
   document.getElementById('btn-wallet-signin-open').addEventListener('click', openWalletModal);
-
-  document.getElementById('auth-signup-role').addEventListener('change', (e) => {
-    document
-      .getElementById('auth-signup-shop-fields')
-      .classList.toggle('hidden', e.target.value === 'CUSTOMER');
-  });
-
-  document.getElementById('auth-signup-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    setFeedback('auth-signup-feedback', 'Creating account and Store Counter QR...');
-    try {
-      const role = document.getElementById('auth-signup-role').value;
-      const res = await apiJson('/api/auth/signup', {
-        method: 'POST',
-        body: JSON.stringify({
-          email: document.getElementById('auth-signup-email').value.trim(),
-          password: document.getElementById('auth-signup-password').value,
-          role,
-          displayName: document.getElementById('auth-signup-name').value.trim() || null,
-          shopName:
-            role === 'CUSTOMER'
-              ? null
-              : document.getElementById('auth-signup-shop-name').value.trim() || null,
-          category:
-            role === 'CUSTOMER'
-              ? null
-              : document.getElementById('auth-signup-category').value,
-        }),
-      });
-      saveAuthToken(res.token);
-      state.auth.user = res.user;
-      await applyGuestWalletIfSignedIn();
-      await refreshAuthSession();
-      await refreshMerchants();
-      if (res.merchant) {
-        setActiveMerchant(res.merchant.id);
-      }
-      renderAuthCard();
-      renderWithdrawalWalletGuard();
-      renderWalletTopbarPill();
-      e.target.reset();
-      setFeedback(
-        'auth-signup-feedback',
-        res.storeQrLink
-          ? `Account and open-amount Store QR (${res.storeQrLink.sharePath}) ready`
-          : 'Account created cleanly',
-      );
-    } catch (err) {
-      setFeedback('auth-signup-feedback', err.message, true);
-    }
-  });
-
-  document.getElementById('auth-login-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    setFeedback('auth-login-feedback', '');
-    try {
-      const res = await apiJson('/api/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({
-          email: document.getElementById('auth-login-email').value.trim(),
-          password: document.getElementById('auth-login-password').value,
-        }),
-      });
-      saveAuthToken(res.token);
-      await refreshAuthSession();
-      await refreshMerchants();
-      if (res.merchants && res.merchants[0]) {
-        setActiveMerchant(res.merchants[0].id);
-      }
-      renderWalletTopbarPill();
-      e.target.reset();
-    } catch (err) {
-      setFeedback('auth-login-feedback', err.message, true);
-    }
-  });
 
   document.getElementById('btn-auth-logout').addEventListener('click', async () => {
     await apiJson('/api/auth/logout', { method: 'POST' }).catch(() => {});

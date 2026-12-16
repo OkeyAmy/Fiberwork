@@ -1,4 +1,4 @@
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { ccc } from '@ckb-ccc/core';
 import {
   clearMerchantsWalletByOwner,
@@ -11,7 +11,6 @@ import {
   getAssetBySymbol,
   getMerchantById,
   getSessionByTokenHash,
-  getUserByEmail,
   getUserById,
   getUserByWalletAddress,
   isUniqueViolation,
@@ -44,12 +43,10 @@ import {
 export { AuthError, ConflictError, IdempotencyConflictError, PaymentLinkNotFoundError };
 
 const DEFAULT_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
-const emailSchema = z.string().trim().email('Valid email address is required');
 const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 
 export interface PublicUser {
   id: string;
-  email: string | null;
   role: UserRole;
   displayName: string | null;
   walletAddress: string | null;
@@ -65,7 +62,6 @@ export interface PublicUser {
 export function toPublicUser(user: UserRecord): PublicUser {
   return {
     id: user.id,
-    email: user.email,
     role: user.role,
     displayName: user.displayName,
     walletAddress: user.walletAddress,
@@ -81,29 +77,6 @@ export function toPublicUser(user: UserRecord): PublicUser {
 
 export function hashToken(rawToken: string): string {
   return createHash('sha256').update(rawToken, 'utf8').digest('hex');
-}
-
-export function hashPassword(password: string): string {
-  if (typeof password !== 'string' || password.length < 8) {
-    throw new ValidationError('Password must be at least 8 characters');
-  }
-  const salt = randomBytes(16);
-  const derived = scryptSync(password, salt, 64);
-  return `scrypt:${salt.toString('hex')}:${derived.toString('hex')}`;
-}
-
-export function verifyPassword(password: string, storedHash: string): boolean {
-  const parts = storedHash.split(':');
-  if (parts.length !== 3 || parts[0] !== 'scrypt') {
-    return false;
-  }
-  const salt = Buffer.from(parts[1], 'hex');
-  const expected = Buffer.from(parts[2], 'hex');
-  if (salt.length === 0 || expected.length === 0) {
-    return false;
-  }
-  const actual = scryptSync(password, salt, expected.length);
-  return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
 export function buildStoreSlug(name: string): string {
@@ -165,33 +138,6 @@ export interface AuthServiceConfig {
   sessionTtlSeconds?: number;
 }
 
-export interface SignupWithEmailInput {
-  email: string;
-  password: string;
-  role?: UserRole;
-  displayName?: string | null;
-  shopName?: string | null;
-  category?: string | null;
-}
-
-export interface SignupResult {
-  token: string;
-  user: PublicUser;
-  merchant: MerchantRecord | null;
-  storeQrLink: PaymentLinkRecord | null;
-}
-
-export interface LoginWithEmailInput {
-  email: string;
-  password: string;
-}
-
-export interface LoginResult {
-  token: string;
-  user: PublicUser;
-  merchants: MerchantRecord[];
-}
-
 export interface AuthenticatedSession {
   user: PublicUser;
   merchants: MerchantRecord[];
@@ -237,104 +183,6 @@ export class AuthService {
     this.pool = config.pool;
     this.ckbPayoutClient = config.ckbPayoutClient;
     this.sessionTtlSeconds = config.sessionTtlSeconds ?? DEFAULT_SESSION_TTL_SECONDS;
-  }
-
-  async signupWithEmail(input: SignupWithEmailInput): Promise<SignupResult> {
-    const email = emailSchema.parse(input.email).toLowerCase();
-    const role: UserRole = input.role ?? 'BOTH';
-    const passwordHash = hashPassword(input.password);
-    const trimmedShopName = input.shopName?.trim() || null;
-
-    if (role === 'MERCHANT' && !trimmedShopName) {
-      throw new ValidationError('Shop name is required for business owner signup');
-    }
-
-    const existing = await getUserByEmail(this.pool, email);
-    if (existing) {
-      throw new ConflictError(`An account with email ${email} already exists`);
-    }
-
-    const token = `fp_sess_${randomBytes(32).toString('hex')}`;
-    const expiresAt = new Date(Date.now() + this.sessionTtlSeconds * 1000);
-
-    return withTransaction(this.pool, async (tx) => {
-      const user = await createUser(tx, {
-        email,
-        passwordHash,
-        role,
-        displayName: input.displayName?.trim() || trimmedShopName || email.split('@')[0],
-        walletAddress: null,
-        walletPubkey: null,
-        walletType: null,
-        evmAddress: null,
-        walletProvider: null,
-        walletConnected: false,
-      });
-
-      let merchant: MerchantRecord | null = null;
-      let storeQrLink: PaymentLinkRecord | null = null;
-
-      if (trimmedShopName && role !== 'CUSTOMER') {
-        const storeSlug = buildStoreSlug(trimmedShopName);
-        merchant = await createMerchant(tx, {
-          slug: storeSlug,
-          businessName: trimmedShopName,
-          category: input.category?.trim() || 'General Retail',
-          ownerUserId: user.id,
-          walletAddress: null,
-        });
-
-        const rusd = await getAssetBySymbol(tx, 'RUSD');
-        const defaultAsset = rusd?.enabled ? 'RUSD' : 'CKB';
-        storeQrLink = await createPaymentLink(tx, {
-          merchantId: merchant.id,
-          slug: storeSlug,
-          title: `${merchant.businessName} Store QR`,
-          description: 'Scan and enter the total for your purchase',
-          amountNgnKobo: null,
-          assetSymbol: defaultAsset,
-          defaultRail: 'FIBER',
-          active: true,
-        });
-      }
-
-      await createSession(tx, {
-        userId: user.id,
-        tokenHash: hashToken(token),
-        expiresAt,
-      });
-
-      return {
-        token,
-        user: toPublicUser(user),
-        merchant,
-        storeQrLink,
-      };
-    });
-  }
-
-  async loginWithEmail(input: LoginWithEmailInput): Promise<LoginResult> {
-    const email = emailSchema.parse(input.email).toLowerCase();
-    const user = await getUserByEmail(this.pool, email);
-    if (!user || !user.passwordHash || !verifyPassword(input.password, user.passwordHash)) {
-      throw new AuthError('Invalid email or password');
-    }
-
-    const token = `fp_sess_${randomBytes(32).toString('hex')}`;
-    const expiresAt = new Date(Date.now() + this.sessionTtlSeconds * 1000);
-
-    await createSession(this.pool, {
-      userId: user.id,
-      tokenHash: hashToken(token),
-      expiresAt,
-    });
-
-    const merchants = await listMerchantsByOwner(this.pool, user.id);
-    return {
-      token,
-      user: toPublicUser(user),
-      merchants,
-    };
   }
 
   async logout(rawToken: string): Promise<boolean> {
@@ -423,8 +271,6 @@ export class AuthService {
 
       if (!user) {
         user = await createUser(tx, {
-          email: null,
-          passwordHash: null,
           role: input.role ?? 'BOTH',
           displayName: input.displayName?.trim() || trimmedShopName || `${resolved.walletProvider} User`,
           walletAddress: resolved.ckbAddress,
@@ -443,6 +289,7 @@ export class AuthService {
           walletProvider: resolved.walletProvider,
           walletConnected: true,
         }))!;
+        await setMerchantsWalletByOwner(tx, user.id, resolved.ckbAddress);
       }
 
       let merchants = await listMerchantsByOwner(tx, user.id);
@@ -542,10 +389,6 @@ export class AuthService {
 
     return withTransaction(this.pool, async (tx) => {
       const updatedUser = await updateUserWallet(tx, existing.id, {
-        walletAddress: null,
-        walletPubkey: null,
-        walletType: null,
-        evmAddress: null,
         walletProvider: null,
         walletConnected: false,
       });

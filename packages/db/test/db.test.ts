@@ -24,7 +24,6 @@ import {
   getSessionByTokenHash,
   getSwapOrderByOrderId,
   getSwapOrderByPaymentHash,
-  getUserByEmail,
   getUserByWalletAddress,
   insertCreditOnce,
   insertVerificationEvent,
@@ -520,10 +519,8 @@ describe('@fiberpay/db Postgres 17 tamper-evident ledger', () => {
 
     const uniqueSuffix = randomBytes(4).toString('hex');
     const walletOnlyAddr = `ckt1qyqwalletfirst${uniqueSuffix}`;
-    const walletUser = await createUser(pool, {
-      email: null,
-      passwordHash: null,
-      role: 'MERCHANT',
+    const user = await createUser(pool, {
+      role: 'BOTH',
       displayName: 'MetaMask Store',
       walletAddress: walletOnlyAddr,
       walletType: 'EVM_OMNILOCK',
@@ -531,19 +528,8 @@ describe('@fiberpay/db Postgres 17 tamper-evident ledger', () => {
       walletProvider: 'MetaMask',
       walletConnected: true,
     });
-    expect(walletUser.email).toBeNull();
-    expect(walletUser.walletConnected).toBe(true);
-    expect((await getUserByWalletAddress(pool, walletOnlyAddr))?.id).toBe(walletUser.id);
-
-    const user = await createUser(pool, {
-      email: `owner-${uniqueSuffix}@fiberpay.test`,
-      passwordHash: 'scrypt:deadbeef:cafe',
-      role: 'BOTH',
-      displayName: 'Tunde Shopkeeper',
-    });
-    expect(user.walletAddress).toBeNull();
-    expect(user.walletConnected).toBe(false);
-    expect((await getUserByEmail(pool, user.email!.toUpperCase()))?.id).toBe(user.id);
+    expect(user.walletConnected).toBe(true);
+    expect((await getUserByWalletAddress(pool, walletOnlyAddr))?.id).toBe(user.id);
 
     const tokenHash = randomBytes(32).toString('hex');
     const sess = await createSession(pool, {
@@ -589,13 +575,10 @@ describe('@fiberpay/db Postgres 17 tamper-evident ledger', () => {
     const clearedShops = await clearMerchantsWalletByOwner(pool, user.id);
     expect(clearedShops[0]?.walletAddress).toBeNull();
     const disconnectedUser = await updateUserWallet(pool, user.id, {
-      walletAddress: null,
-      evmAddress: null,
       walletProvider: null,
-      walletType: null,
       walletConnected: false,
     });
-    expect(disconnectedUser?.walletAddress).toBeNull();
+    expect(disconnectedUser?.walletAddress).toBe(ckbAddr);
     expect(disconnectedUser?.walletConnected).toBe(false);
 
     const link = await createPaymentLink(pool, {

@@ -4,6 +4,8 @@ FiberPay is a merchant payment rail built on the Nervos Fiber Network (`RUSD` an
 
 Merchants get a web Counter POS, permanent open-amount Store Counter QR stands (`/s/<slug>` and `/print/<slug>`), hosted payment links, and a TypeScript SDK (`@fiberpay/checkout-sdk`). The mobile client stays pending on top of the same REST and SSE API.
 
+> **Note:** The included web UI (`packages/api/public/`) is a sample/reference interface used to exercise the REST + SSE API. It is not the production merchant UI.
+
 ## How the Fiber Node Runs the System
 
 1. **Merchant settlement hub (`fiber-hub`):** A long-running `fnn` node (`nervos/fiber:0.11.0-rc2`) holds the shop liquidity channels and exposes JSON-RPC to `@fiberpay/api`. When a customer pays at the counter or opens `/s/<slug>`, the API calls `new_invoice` on `fiber-hub` bound to the order payment hash, expiration, and whitelisted asset script (`CKB` or `RUSD`).
@@ -22,8 +24,7 @@ FiberPay targets and runs live tests against `nervos/fiber:0.11.0-rc2` and `@ner
 
 ## Wallet-First Sign-In and Payout Flow
 
-- **Connect wallet directly (no email required):** Users sign in on Screen 1 via MetaMask or EIP-6963 browser wallets (mapped to a deterministic CKB OmniLock address with optional EIP-191 personal signature verification via `POST /api/auth/wallet-login`) or any native CKB address. The server never generates or stores custodial user private keys.
-- **Optional email login without custody wallets:** Email signup (`POST /api/auth/signup`) creates no CKB wallet (`walletAddress: null`, `walletConnected: false`) until the owner connects MetaMask or links a CKB address.
+- **Connect wallet directly:** Users sign in on Screen 1 via MetaMask or EIP-6963 browser wallets (mapped to a deterministic CKB OmniLock address with optional EIP-191 personal signature verification via `POST /api/auth/wallet-login`) or any native CKB address. The server never generates or stores custodial user private keys.
 - **Open-amount Store Counter QR on day one:** Creating a shop creates a unique slug and an active open-amount link (`/s/<slug>`, printable card `/print/<slug>`) so customers scan once and pay any amount with zero preset balance needed.
 - **On-demand withdrawal:** Connected owners choose direct CKB Layer-1 settlement (`LIVE`) or bank transfer at payout time by entering a 10-digit Nigerian bank account number and selecting a bank (`POST /api/withdrawals`). `VASP_API_URL` and `VASP_API_KEY` enable live HTTP bank settlement; otherwise payouts run in sandbox mode (`SIMULATED`).
 
@@ -31,9 +32,9 @@ FiberPay targets and runs live tests against `nervos/fiber:0.11.0-rc2` and `@ner
 
 - `@fiberpay/db` (`packages/db`): PostgreSQL pool, migrations `001` through `004`, `uint128` asset balances, trigger-locked `ledger_entries`, and repositories.
 - `@fiberpay/fiber-client` (`packages/fiber-client`): Typed JSON-RPC client for Fiber `v0.11.0-rc2`, UDT `typeScript` registry, and `@ckb-ccc/core` CKB Layer-1 payout builder.
-- `@fiberpay/core` (`packages/core`): Strict verifier, integer FX/spread quote engine, wallet-first & email session auth, EVM OmniLock resolution, payment links, LND swap coordinator, and NRS tax withdrawal service.
+- `@fiberpay/core` (`packages/core`): Strict verifier, integer FX/spread quote engine, wallet-first session auth, EVM OmniLock resolution, payment links, LND swap coordinator, and NRS tax withdrawal service.
 - `@fiberpay/checkout-sdk` (`packages/checkout-sdk`): Zero-dependency store client using `fp_dev_` or `fp_live_` Store API keys.
-- `@fiberpay/api` (`packages/api`): Dual-stack Fastify server (`HOST=::`), COOP/COEP headers, SSE order updates, and responsive web app in `packages/api/public/`.
+- `@fiberpay/api` (`packages/api`): Dual-stack Fastify server (`HOST=::`), COOP/COEP headers, SSE order updates, and the sample web UI in `packages/api/public/`.
 
 ## Local Quickstart (Devnet Stack)
 
@@ -82,7 +83,6 @@ Key environment variables:
 | Endpoint | Purpose |
 | --- | --- |
 | `POST /api/auth/wallet-login` | Sign in with MetaMask OmniLock or native CKB address (optional shop + Store QR creation) |
-| `POST /api/auth/signup` | Email signup without server wallets + optional shop and open-amount Store QR |
 | `POST /api/auth/connect-wallet` | Bind MetaMask (`evmAddress` OmniLock + optional EIP-191 signature) or CKB address to existing user |
 | `POST /api/auth/disconnect-wallet` | Unlink external wallet from user and owned shops |
 | `POST /api/wallet/resolve-evm` | Derive CKB OmniLock address from EVM address and verify EIP-191 signature |

@@ -5,20 +5,6 @@ import type { AppContext } from '../context.js';
 import { sanitizeMerchant } from '../serialize.js';
 import { resolveRequestOrigin, serializePaymentLinkBundle } from './payment-links.js';
 
-const signupBodySchema = z.object({
-  email: z.string().trim().email('Valid email address is required'),
-  password: z.string().min(8, 'Password must be at least 8 characters').max(128),
-  role: z.enum(['CUSTOMER', 'MERCHANT', 'BOTH']).default('BOTH'),
-  displayName: z.string().trim().max(120).nullable().optional(),
-  shopName: z.string().trim().max(140).nullable().optional(),
-  category: z.string().trim().max(80).nullable().optional(),
-});
-
-const loginBodySchema = z.object({
-  email: z.string().trim().email('Valid email address is required'),
-  password: z.string().min(1, 'Password is required').max(128),
-});
-
 const connectWalletBodySchema = z.object({
   walletAddress: z.string().trim().nullable().optional(),
   evmAddress: z.string().trim().nullable().optional(),
@@ -87,34 +73,6 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: AppContext):
       storeQrLink,
       isNewUser: result.isNewUser,
     });
-  });
-
-  app.post('/api/auth/signup', async (request, reply) => {
-    const body = signupBodySchema.parse(request.body);
-    const result = await ctx.authService.signupWithEmail(body);
-    const origin = resolveRequestOrigin(request, ctx.config.appOrigin);
-    const storeQrLink = result.storeQrLink
-      ? {
-          ...result.storeQrLink,
-          ...(await serializePaymentLinkBundle(result.storeQrLink, origin)),
-        }
-      : null;
-    return reply.code(201).send({
-      token: result.token,
-      user: result.user,
-      merchant: sanitizeMerchant(result.merchant),
-      storeQrLink,
-    });
-  });
-
-  app.post('/api/auth/login', async (request) => {
-    const body = loginBodySchema.parse(request.body);
-    const result = await ctx.authService.loginWithEmail(body);
-    return {
-      token: result.token,
-      user: result.user,
-      merchants: result.merchants.map((m) => sanitizeMerchant(m)),
-    };
   });
 
   app.post('/api/auth/logout', async (request) => {

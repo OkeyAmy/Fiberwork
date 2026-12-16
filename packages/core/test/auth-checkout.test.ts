@@ -166,66 +166,48 @@ describe('AuthService, wallet-gated withdrawals, PaymentLinkService & idempotent
     await pool.end();
   });
 
-  it('signs up without server wallet, auto-creates Store QR, connects MetaMask OmniLock, and pays bank + L1 CKB', async () => {
+  it('signs in with MetaMask OmniLock (zero email), auto-creates Store QR, gates disconnected payouts, and pays bank + L1 CKB', async () => {
     const uniq = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
-    const email = `kemi-${uniq}@fiberpay.test`;
-    const signup = await authService.signupWithEmail({
-      email,
-      password: 'strong-password-123',
+    const evmAddress = `0x${randomBytes(20).toString('hex')}`;
+    const login = await authService.signInWithWallet({
+      evmAddress,
+      walletProvider: 'MetaMask',
       role: 'BOTH',
       shopName: `Kemi Shop ${uniq}`,
     });
 
-    expect(signup.token).toMatch(/^fp_sess_/);
-    expect(signup.user.email).toBe(email);
-    expect(signup.user.walletAddress).toBeNull();
-    expect(signup.user.walletPubkey).toBeNull();
-    expect(signup.user.walletType).toBeNull();
-    expect(signup.user.evmAddress).toBeNull();
-    expect(signup.user.walletConnected).toBe(false);
-    expect(signup.merchant).not.toBeNull();
-    expect(signup.merchant!.slug).toBeTruthy();
-    expect(signup.merchant!.ownerUserId).toBe(signup.user.id);
-    expect(signup.merchant!.walletAddress).toBeNull();
-    expect(signup.merchant!.bankCode).toBeNull();
-    expect(signup.merchant!.bankAccountNumber).toBeNull();
-    expect(signup.storeQrLink).not.toBeNull();
-    expect(signup.storeQrLink!.slug).toBe(signup.merchant!.slug);
-    expect(signup.storeQrLink!.amountNgnKobo).toBeNull();
-    expect(signup.storeQrLink!.active).toBe(true);
+    expect(login.isNewUser).toBe(true);
+    expect(login.token).toMatch(/^fp_sess_/);
+    expect(login.user.walletAddress).toMatch(/^ckt1/);
+    expect(login.user.walletType).toBe('EVM_OMNILOCK');
+    expect(login.user.evmAddress).toBe(evmAddress.toLowerCase());
+    expect(login.user.walletProvider).toBe('MetaMask');
+    expect(login.user.walletConnected).toBe(true);
+    expect(login.merchant).not.toBeNull();
+    expect(login.merchant!.slug).toBeTruthy();
+    expect(login.merchant!.ownerUserId).toBe(login.user.id);
+    expect(login.merchant!.walletAddress).toBe(login.user.walletAddress);
+    expect(login.merchant!.bankCode).toBeNull();
+    expect(login.merchant!.bankAccountNumber).toBeNull();
+    expect(login.storeQrLink).not.toBeNull();
+    expect(login.storeQrLink!.slug).toBe(login.merchant!.slug);
+    expect(login.storeQrLink!.amountNgnKobo).toBeNull();
+    expect(login.storeQrLink!.active).toBe(true);
 
-    // Duplicate email rejected
-    await expect(
-      authService.signupWithEmail({
-        email,
-        password: 'another-password-123',
-        role: 'CUSTOMER',
-      }),
-    ).rejects.toBeInstanceOf(ConflictError);
+    expect((await authService.authenticateSession(login.token)).user.id).toBe(login.user.id);
 
-    // Wrong password rejected; valid login succeeds
-    await expect(
-      authService.loginWithEmail({ email, password: 'wrong-password' }),
-    ).rejects.toBeInstanceOf(AuthError);
-    const loggedIn = await authService.loginWithEmail({
-      email,
-      password: 'strong-password-123',
-    });
-    expect(loggedIn.merchants).toHaveLength(1);
-    expect((await authService.authenticateSession(loggedIn.token)).user.id).toBe(signup.user.id);
-
-    const merchantId = signup.merchant!.id;
+    const merchantId = login.merchant!.id;
 
     // Customer pays open-amount auto Store QR using whatever price they bought in store
     const rusdOrder = await paymentLinkService.createOrderFromPaymentLink(
-      signup.storeQrLink!.slug,
+      login.storeQrLink!.slug,
       {
         amountNgnKobo: 160_000n,
         assetSymbol: 'RUSD',
         rail: 'FIBER',
       },
     );
-    expect(rusdOrder.paymentLinkId).toBe(signup.storeQrLink!.id);
+    expect(rusdOrder.paymentLinkId).toBe(login.storeQrLink!.id);
     await payFiberUntilPaid(fiberHub, fiberPayer, rusdOrder.invoiceAddress!, rusdOrder.paymentHash!);
     expect((await verifier.verifyOrder(rusdOrder.id)).verdict).toBe('CREDITED');
 
@@ -239,7 +221,11 @@ describe('AuthService, wallet-gated withdrawals, PaymentLinkService & idempotent
     await payFiberUntilPaid(fiberHub, fiberPayer, ckbOrder.invoiceAddress!, ckbOrder.paymentHash!);
     expect((await verifier.verifyOrder(ckbOrder.id)).verdict).toBe('CREDITED');
 
-    // Withdrawal MUST reject until user connects an external CKB/MetaMask wallet
+    // Disconnecting wallet clears merchant wallet and MUST block withdrawals
+    const disconnected = await authService.disconnectWallet(login.user.id);
+    expect(disconnected.user.walletConnected).toBe(false);
+    expect(disconnected.merchants[0]?.walletAddress).toBeNull();
+
     await expect(
       withdrawalService.requestWithdrawal({
         merchantId,
@@ -252,18 +238,14 @@ describe('AuthService, wallet-gated withdrawals, PaymentLinkService & idempotent
       }),
     ).rejects.toBeInstanceOf(ValidationError);
 
-    // Connect MetaMask EVM wallet -> deterministic CKB OmniLock address
-    const evmAddress = `0x${randomBytes(20).toString('hex')}`;
-    const connected = await authService.connectWallet(signup.user.id, {
+    // Returning wallet sign-in restores session & re-links shop payout wallet
+    const restored = await authService.signInWithWallet({
       evmAddress,
       walletProvider: 'MetaMask',
     });
-    expect(connected.user.walletConnected).toBe(true);
-    expect(connected.user.walletType).toBe('EVM_OMNILOCK');
-    expect(connected.user.evmAddress).toBe(evmAddress.toLowerCase());
-    expect(connected.user.walletProvider).toBe('MetaMask');
-    expect(connected.user.walletAddress).toMatch(/^ckt1/);
-    expect(connected.merchants[0]?.walletAddress).toBe(connected.user.walletAddress);
+    expect(restored.isNewUser).toBe(false);
+    expect(restored.user.id).toBe(login.user.id);
+    expect(restored.merchants[0]?.walletAddress).toBe(login.user.walletAddress);
 
     // Inline BANK withdrawal without pre-registered bank profile succeeds now
     const bankWithdrawal = await withdrawalService.requestWithdrawal({
@@ -279,7 +261,7 @@ describe('AuthService, wallet-gated withdrawals, PaymentLinkService & idempotent
     expect(bankWithdrawal.executionMode).toBe('SIMULATED');
     expect(bankWithdrawal.destinationRef?.bankCode).toBe('058');
     expect(bankWithdrawal.destinationRef?.bankAccountNumber).toBe('0123456789');
-    expect(bankWithdrawal.destinationRef?.walletAddress).toBe(connected.user.walletAddress);
+    expect(bankWithdrawal.destinationRef?.walletAddress).toBe(login.user.walletAddress);
     expect(bankWithdrawal.stampDutyNgnKobo).toBe(2400n);
     expect(bankWithdrawal.vatNgnKobo).toBe(0n);
 
@@ -293,17 +275,17 @@ describe('AuthService, wallet-gated withdrawals, PaymentLinkService & idempotent
     expect(l1Withdrawal.status).toBe('COMPLETED');
     expect(l1Withdrawal.executionMode).toBe('LIVE');
     expect(l1Withdrawal.l1TxHash).toMatch(/^0x[0-9a-f]{64}$/);
-    expect(l1Withdrawal.destinationRef?.walletAddress).toBe(connected.user.walletAddress);
+    expect(l1Withdrawal.destinationRef?.walletAddress).toBe(login.user.walletAddress);
     const l1Status = await mineDevnetAndConfirmTx(devnet.ckb.rpc_url, l1Withdrawal.l1TxHash!);
     expect(l1Status).toBe('committed');
 
-    // Switch to native CKB wallet and disconnect cleanly
+    // Switch to native CKB wallet
     const nativeSigner = new ccc.SignerCkbPrivateKey(
       ckbPayoutClient.client,
       `0x${randomBytes(32).toString('hex')}`,
     );
     const nativeCkbAddress = await nativeSigner.getRecommendedAddress();
-    const switched = await authService.connectWallet(signup.user.id, {
+    const switched = await authService.connectWallet(login.user.id, {
       walletAddress: nativeCkbAddress,
       walletProvider: 'JoyID',
     });
@@ -312,53 +294,26 @@ describe('AuthService, wallet-gated withdrawals, PaymentLinkService & idempotent
     expect(switched.user.evmAddress).toBeNull();
     expect(switched.user.walletAddress).toBe(nativeCkbAddress);
     expect(switched.merchants[0]?.walletAddress).toBe(nativeCkbAddress);
-
-    const disconnected = await authService.disconnectWallet(signup.user.id);
-    expect(disconnected.user.walletConnected).toBe(false);
-    expect(disconnected.user.walletAddress).toBeNull();
-    expect(disconnected.merchants[0]?.walletAddress).toBeNull();
-
-    // Wallet-first signInWithWallet: zero email required, auto Store QR + payout unlocked immediately
-    const walletEvm = `0x${randomBytes(20).toString('hex')}`;
-    const walletShopLogin = await authService.signInWithWallet({
-      evmAddress: walletEvm,
-      walletProvider: 'MetaMask',
-      shopName: `Wallet First Shop ${uniq}`,
-    });
-    expect(walletShopLogin.isNewUser).toBe(true);
-    expect(walletShopLogin.user.email).toBeNull();
-    expect(walletShopLogin.user.walletConnected).toBe(true);
-    expect(walletShopLogin.user.walletType).toBe('EVM_OMNILOCK');
-    expect(walletShopLogin.merchant?.walletAddress).toBe(walletShopLogin.user.walletAddress);
-    expect(walletShopLogin.storeQrLink?.amountNgnKobo).toBeNull();
-
-    const returning = await authService.signInWithWallet({
-      evmAddress: walletEvm,
-      walletProvider: 'MetaMask',
-    });
-    expect(returning.isNewUser).toBe(false);
-    expect(returning.user.id).toBe(walletShopLogin.user.id);
-    expect(returning.merchants).toHaveLength(1);
   }, 60_000);
 
   it('creates fixed/open Payment Links, enforces order idempotency, and issues Store API keys', async () => {
     const uniq = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
-    const ownerSignup = await authService.signupWithEmail({
-      email: `merchant-${uniq}@fiberpay.test`,
-      password: 'merchant-password-1',
+    const ownerLogin = await authService.signInWithWallet({
+      evmAddress: `0x${randomBytes(20).toString('hex')}`,
+      walletProvider: 'MetaMask',
       role: 'MERCHANT',
       shopName: `Jollof Express ${uniq}`,
     });
-    const customerSignup = await authService.signupWithEmail({
-      email: `buyer-${uniq}@fiberpay.test`,
-      password: 'customer-password-1',
+    const customerLogin = await authService.signInWithWallet({
+      evmAddress: `0x${randomBytes(20).toString('hex')}`,
+      walletProvider: 'MetaMask',
       role: 'CUSTOMER',
     });
 
-    const merchantId = ownerSignup.merchant!.id;
-    expect(ownerSignup.storeQrLink).not.toBeNull();
-    expect(ownerSignup.storeQrLink!.slug).toBe(ownerSignup.merchant!.slug);
-    expect(ownerSignup.storeQrLink!.amountNgnKobo).toBeNull();
+    const merchantId = ownerLogin.merchant!.id;
+    expect(ownerLogin.storeQrLink).not.toBeNull();
+    expect(ownerLogin.storeQrLink!.slug).toBe(ownerLogin.merchant!.slug);
+    expect(ownerLogin.storeQrLink!.amountNgnKobo).toBeNull();
     const keyRes = await authService.issueStoreKey(merchantId);
     expect(keyRes.storeKey).toMatch(/^fp_dev_/);
     const authMerchant = await authService.authenticateStoreKey(keyRes.storeKey);
@@ -379,17 +334,17 @@ describe('AuthService, wallet-gated withdrawals, PaymentLinkService & idempotent
     // Open-amount link without amount fails cleanly
     await expect(
       paymentLinkService.createOrderFromPaymentLink(openLink.slug, {
-        payerUserId: customerSignup.user.id,
+        payerUserId: customerLogin.user.id,
       }),
     ).rejects.toBeInstanceOf(ValidationError);
 
     const linkOrder = await paymentLinkService.createOrderFromPaymentLink(openLink.slug, {
       amountNgnKobo: 160_000n,
-      payerUserId: customerSignup.user.id,
+      payerUserId: customerLogin.user.id,
       idempotencyKey: `link-idem-${uniq}`,
     });
     expect(linkOrder.paymentLinkId).toBe(openLink.id);
-    expect(linkOrder.payerUserId).toBe(customerSignup.user.id);
+    expect(linkOrder.payerUserId).toBe(customerLogin.user.id);
 
     // Same idempotency key returns identical order without creating new invoice
     const replayed = await orderService.createOrder({
@@ -417,7 +372,7 @@ describe('AuthService, wallet-gated withdrawals, PaymentLinkService & idempotent
     await payFiberUntilPaid(fiberHub, fiberPayer, linkOrder.invoiceAddress!, linkOrder.paymentHash!);
     expect((await verifier.verifyOrder(linkOrder.id)).verdict).toBe('CREDITED');
 
-    const buyerOrders = await orderService.listPayerOrders(customerSignup.user.id);
+    const buyerOrders = await orderService.listPayerOrders(customerLogin.user.id);
     expect(buyerOrders.some((o) => o.id === linkOrder.id && o.status === 'PAID')).toBe(true);
   }, 45_000);
 });

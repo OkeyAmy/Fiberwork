@@ -90,8 +90,6 @@ export const ckbScriptSchema = z.object({
 
 export interface UserRecord {
   id: string;
-  email: string | null;
-  passwordHash: string | null;
   role: UserRole;
   displayName: string | null;
   walletAddress: string | null;
@@ -258,8 +256,6 @@ export interface VerificationEventRecord {
 
 interface UserRow {
   id: string;
-  email: string | null;
-  password_hash: string | null;
   role: UserRole;
   display_name: string | null;
   wallet_address: string | null;
@@ -427,8 +423,6 @@ interface VerificationEventRow {
 function mapUserRow(row: UserRow): UserRecord {
   return {
     id: row.id,
-    email: row.email,
-    passwordHash: row.password_hash,
     role: row.role,
     displayName: row.display_name,
     walletAddress: row.wallet_address,
@@ -2013,11 +2007,9 @@ export async function listVerificationEventsByOrder(
 
 export interface CreateUserInput {
   id?: string;
-  email?: string | null;
-  passwordHash?: string | null;
   role?: UserRole;
   displayName?: string | null;
-  walletAddress?: string | null;
+  walletAddress: string;
   walletPubkey?: string | null;
   walletType?: WalletType | null;
   evmAddress?: string | null;
@@ -2027,22 +2019,17 @@ export interface CreateUserInput {
 
 export async function createUser(exec: QueryExecutor, input: CreateUserInput): Promise<UserRecord> {
   const id = input.id !== undefined ? uuidSchema.parse(input.id) : null;
-  const email = input.email ? z.string().trim().email().parse(input.email).toLowerCase() : null;
-  const passwordHash = input.passwordHash ? nonEmptyTextSchema.parse(input.passwordHash) : null;
   const role = userRoleSchema.parse(input.role ?? 'BOTH');
   const displayName = input.displayName?.trim() || null;
-  const walletAddress = input.walletAddress?.trim() || null;
+  const walletAddress = nonEmptyTextSchema.parse(input.walletAddress);
   const walletPubkey = input.walletPubkey?.trim() || null;
-  if (!email && !walletAddress) {
-    throw new Error('Either email or walletAddress is required to create a user');
-  }
   const walletType =
     input.walletType !== undefined && input.walletType !== null
       ? walletTypeSchema.parse(input.walletType)
-      : null;
+      : 'CKB_NATIVE';
   const evmAddress = input.evmAddress?.trim().toLowerCase() || null;
   const walletProvider = input.walletProvider?.trim() || null;
-  const walletConnected = Boolean(input.walletConnected ?? false);
+  const walletConnected = Boolean(input.walletConnected ?? true);
 
   const res = await exec.query<UserRow>(
     `
@@ -2062,24 +2049,22 @@ export async function createUser(exec: QueryExecutor, input: CreateUserInput): P
       )
       VALUES (
         COALESCE($1::uuid, gen_random_uuid()),
+        NULL,
+        NULL,
         $2,
         $3,
         $4,
         $5,
+        NULL,
         $6,
         $7,
-        NULL,
         $8,
-        $9,
-        $10,
-        $11
+        $9
       )
       RETURNING *
     `,
     [
       id,
-      email,
-      passwordHash,
       role,
       displayName,
       walletAddress,
@@ -2096,12 +2081,6 @@ export async function createUser(exec: QueryExecutor, input: CreateUserInput): P
 export async function getUserById(exec: QueryExecutor, userId: string): Promise<UserRecord | null> {
   const id = uuidSchema.parse(userId);
   const res = await exec.query<UserRow>('SELECT * FROM users WHERE id = $1', [id]);
-  return res.rows[0] ? mapUserRow(res.rows[0]) : null;
-}
-
-export async function getUserByEmail(exec: QueryExecutor, email: string): Promise<UserRecord | null> {
-  const cleanEmail = z.string().trim().email().parse(email).toLowerCase();
-  const res = await exec.query<UserRow>('SELECT * FROM users WHERE email = $1', [cleanEmail]);
   return res.rows[0] ? mapUserRow(res.rows[0]) : null;
 }
 

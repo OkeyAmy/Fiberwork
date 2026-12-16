@@ -733,41 +733,54 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     );
   }, 60_000);
 
-  it('signs up without server wallet, auto-creates Store QR, connects MetaMask OmniLock, pays bank + L1 CKB, and disconnects', async () => {
+  it('signs in with MetaMask OmniLock (zero email), auto-creates Store QR, gates disconnected payouts, and pays bank + L1 CKB', async () => {
     const uniq = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
-    const email = `shop-${uniq}@fiberpay.test`;
-    const signupRes = await app.inject({
+    expect((await app.inject({ method: 'POST', url: '/api/auth/signup', payload: {} })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'POST', url: '/api/auth/login', payload: {} })).statusCode).toBe(404);
+
+    const evmAddress = `0x${randomBytes(20).toString('hex')}`;
+    const resolveRes = await app.inject({
       method: 'POST',
-      url: '/api/auth/signup',
+      url: '/api/wallet/resolve-evm',
+      payload: { evmAddress },
+    });
+    expect(resolveRes.statusCode).toBe(200);
+    expect(resolveRes.json().ckbAddress).toMatch(/^ckt1/);
+
+    const loginRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/wallet-login',
       payload: {
-        email,
-        password: 'secure-password-123',
+        evmAddress,
+        walletProvider: 'MetaMask',
         role: 'BOTH',
         shopName: `Mama Chinedu Store ${uniq}`,
       },
     });
-    expect(signupRes.statusCode).toBe(201);
-    const signup = signupRes.json();
-    expect(signup.token).toMatch(/^fp_sess_/);
-    expect(signup.user.walletAddress).toBeNull();
-    expect(signup.user.walletType).toBeNull();
-    expect(signup.user.walletConnected).toBe(false);
-    expect(signup.merchant).not.toBeNull();
-    expect(signup.merchant.slug).toBeTruthy();
-    expect(signup.merchant.walletAddress).toBeNull();
-    expect(signup.merchant.storeKeyHash).toBeUndefined();
-    expect(signup.storeQrLink).not.toBeNull();
-    expect(signup.storeQrLink.slug).toBe(signup.merchant.slug);
-    expect(signup.storeQrLink.amountNgnKobo).toBeNull();
-    expect(signup.storeQrLink.sharePath).toBe(`/s/${signup.merchant.slug}`);
+    expect(loginRes.statusCode).toBe(201);
+    const login = loginRes.json();
+    expect(login.isNewUser).toBe(true);
+    expect(login.token).toMatch(/^fp_sess_/);
+    expect(login.user.walletAddress).toBe(resolveRes.json().ckbAddress);
+    expect(login.user.walletType).toBe('EVM_OMNILOCK');
+    expect(login.user.walletConnected).toBe(true);
+    expect(login.merchant).not.toBeNull();
+    expect(login.merchant.slug).toBeTruthy();
+    expect(login.merchant.walletAddress).toBe(login.user.walletAddress);
+    expect(login.merchant.storeKeyHash).toBeUndefined();
+    expect(login.storeQrLink).not.toBeNull();
+    expect(login.storeQrLink.slug).toBe(login.merchant.slug);
+    expect(login.storeQrLink.amountNgnKobo).toBeNull();
+    expect(login.storeQrLink.sharePath).toBe(`/s/${login.merchant.slug}`);
 
-    const merchantId = signup.merchant.id as string;
-    const token = signup.token as string;
+    const merchantId = login.merchant.id as string;
+    const token = login.token as string;
+    const connectedCkbWallet = login.user.walletAddress as string;
 
     // Customer pays shop's auto-created open-amount Store QR (no preset price/balance needed)
     const storeCheckout = await app.inject({
       method: 'POST',
-      url: `/api/payment-links/${signup.storeQrLink.slug}/checkout`,
+      url: `/api/payment-links/${login.storeQrLink.slug}/checkout`,
       payload: { amountNgn: '1600', rail: 'FIBER' },
     });
     expect(storeCheckout.statusCode).toBe(201);
@@ -788,7 +801,16 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
       payload: { orderId: cOrd.json().order.id },
     });
 
-    // Withdrawal before connecting wallet fails with 400 VALIDATION_ERROR
+    // Disconnecting wallet clears merchant payout wallet & blocks withdrawal cleanly
+    const disconnectRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/disconnect-wallet',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(disconnectRes.statusCode).toBe(200);
+    expect(disconnectRes.json().user.walletConnected).toBe(false);
+    expect(disconnectRes.json().merchants[0].walletAddress).toBeNull();
+
     const blockedWd = await app.inject({
       method: 'POST',
       url: '/api/withdrawals',
@@ -804,28 +826,19 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     expect(blockedWd.statusCode).toBe(400);
     expect(blockedWd.json().message).toMatch(/connect a ckb wallet/i);
 
-    // Resolve EVM address -> real CKB OmniLock address, then connect via auth/connect-wallet
-    const evmAddress = `0x${randomBytes(20).toString('hex')}`;
-    const resolveRes = await app.inject({
+    // Returning wallet sign-in restores session & re-binds merchant payout wallet
+    const walletReLoginRes = await app.inject({
       method: 'POST',
-      url: '/api/wallet/resolve-evm',
-      payload: { evmAddress },
+      url: '/api/auth/wallet-login',
+      payload: {
+        evmAddress,
+        walletProvider: 'MetaMask',
+      },
     });
-    expect(resolveRes.statusCode).toBe(200);
-    expect(resolveRes.json().ckbAddress).toMatch(/^ckt1/);
-
-    const connectRes = await app.inject({
-      method: 'POST',
-      url: '/api/auth/connect-wallet',
-      headers: { authorization: `Bearer ${token}` },
-      payload: { evmAddress, walletProvider: 'MetaMask' },
-    });
-    expect(connectRes.statusCode).toBe(200);
-    const connectedCkbWallet = connectRes.json().user.walletAddress as string;
-    expect(connectedCkbWallet).toBe(resolveRes.json().ckbAddress);
-    expect(connectRes.json().user.walletConnected).toBe(true);
-    expect(connectRes.json().user.walletType).toBe('EVM_OMNILOCK');
-    expect(connectRes.json().merchants[0].walletAddress).toBe(connectedCkbWallet);
+    expect(walletReLoginRes.statusCode).toBe(200);
+    expect(walletReLoginRes.json().isNewUser).toBe(false);
+    expect(walletReLoginRes.json().user.id).toBe(login.user.id);
+    expect(walletReLoginRes.json().merchants[0].walletAddress).toBe(connectedCkbWallet);
 
     // Inline bank withdrawal succeeds without pre-registered bank profile
     const inlineBankWd = await app.inject({
@@ -866,62 +879,16 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     expect(l1Wd.executionMode).toBe('LIVE');
     expect(l1Wd.l1TxHash).toMatch(/^0x[0-9a-f]{64}$/);
     expect(await mineDevnetAndConfirmTx(app.ctx.config.ckbRpcUrl, l1Wd.l1TxHash)).toBe('committed');
-
-    // Disconnect clears both user & merchant wallets cleanly
-    const disconnectRes = await app.inject({
-      method: 'POST',
-      url: '/api/auth/disconnect-wallet',
-      headers: { authorization: `Bearer ${token}` },
-    });
-    expect(disconnectRes.statusCode).toBe(200);
-    expect(disconnectRes.json().user.walletConnected).toBe(false);
-    expect(disconnectRes.json().user.walletAddress).toBeNull();
-    expect(disconnectRes.json().merchants[0].walletAddress).toBeNull();
-
-    // Wallet-first sign-in (MetaMask OmniLock + Shop, zero email required)
-    const walletFirstEvm = `0x${randomBytes(20).toString('hex')}`;
-    const walletLoginRes = await app.inject({
-      method: 'POST',
-      url: '/api/auth/wallet-login',
-      payload: {
-        evmAddress: walletFirstEvm,
-        walletProvider: 'MetaMask',
-        shopName: `Wallet First Shop ${uniq}`,
-      },
-    });
-    expect(walletLoginRes.statusCode).toBe(201);
-    const walletLogin = walletLoginRes.json();
-    expect(walletLogin.isNewUser).toBe(true);
-    expect(walletLogin.token).toMatch(/^fp_sess_/);
-    expect(walletLogin.user.email).toBeNull();
-    expect(walletLogin.user.walletConnected).toBe(true);
-    expect(walletLogin.user.walletType).toBe('EVM_OMNILOCK');
-    expect(walletLogin.merchant.walletAddress).toBe(walletLogin.user.walletAddress);
-    expect(walletLogin.storeQrLink.amountNgnKobo).toBeNull();
-    expect(walletLogin.storeQrLink.sharePath).toBe(`/s/${walletLogin.merchant.slug}`);
-
-    const walletReLoginRes = await app.inject({
-      method: 'POST',
-      url: '/api/auth/wallet-login',
-      payload: {
-        evmAddress: walletFirstEvm,
-        walletProvider: 'MetaMask',
-      },
-    });
-    expect(walletReLoginRes.statusCode).toBe(200);
-    expect(walletReLoginRes.json().isNewUser).toBe(false);
-    expect(walletReLoginRes.json().user.id).toBe(walletLogin.user.id);
-    expect(walletReLoginRes.json().merchants).toHaveLength(1);
   }, 60_000);
 
   it('creates reusable Payment Links, serves /print/:slug, /s/:slug & /link/:slug with COOP/COEP, and executes customer link checkout', async () => {
     const uniq = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
     const ownerRes = await app.inject({
       method: 'POST',
-      url: '/api/auth/signup',
+      url: '/api/auth/wallet-login',
       payload: {
-        email: `links-${uniq}@fiberpay.test`,
-        password: 'links-password-123',
+        evmAddress: `0x${randomBytes(20).toString('hex')}`,
+        walletProvider: 'MetaMask',
         role: 'MERCHANT',
         shopName: `Ikeja Bookstore ${uniq}`,
       },
@@ -931,10 +898,10 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
 
     const custRes = await app.inject({
       method: 'POST',
-      url: '/api/auth/signup',
+      url: '/api/auth/wallet-login',
       payload: {
-        email: `reader-${uniq}@fiberpay.test`,
-        password: 'reader-password-123',
+        evmAddress: `0x${randomBytes(20).toString('hex')}`,
+        walletProvider: 'MetaMask',
         role: 'CUSTOMER',
       },
     });
@@ -1014,10 +981,10 @@ describe('FiberPay REST + SSE API & UI (Zero-Mock Live Devnet E2E)', () => {
     const publicDir = resolve(__dirname, '../public');
     for (const file of ['index.html', 'app.js', 'styles.css']) {
       const content = readFileSync(resolve(publicDir, file), 'utf8');
-      expect(content).not.toMatch(/nubank?|payon|mikemoulder/i);
+      expect(content).not.toMatch(/nubank?|payon|mikemoulder|email/i);
     }
     const readme = readFileSync(resolve(__dirname, '../../../README.md'), 'utf8');
-    expect(readme).not.toMatch(/payon|mikemoulder/i);
+    expect(readme).not.toMatch(/payon|mikemoulder|email/i);
 
     const mRes = await app.inject({
       method: 'POST',
