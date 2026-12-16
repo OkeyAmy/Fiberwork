@@ -9,10 +9,14 @@ In full devnet mode (`infra/docker-compose.yml`), seven containers run live:
 - **PostgreSQL 17:** Stores whitelisted assets, merchant profiles, wallet-authenticated user sessions, open-amount payment links, orders, cross-chain swaps, immutable ledger entries, and withdrawal records.
 - **CKB Node (`ckb-devnet` / `testnet` / `mainnet`):** JSON-RPC endpoint for tip queries, UDT/capacity verification, and CKB Layer-1 merchant payouts.
 - **Fiber Hub (`fiber-hub`, `nervos/fiber:0.11.0-rc2`):** Primary `fnn` node generating merchant invoices (`new_invoice`) verified by `StrictOrderVerifier` (`get_invoice`, `Paid` state, preimage/payment hash, amount, asset script, expiry, and hub pubkey). Configured with `CHANNEL_V2_REQUIRED` (`0.11.0-rc2` V2-only channels, database epoch `20261113000001` / `20261121000001`). Note: `v0.11.0-rc2` adds optional multi-tenant `lsp` RPCs and external channel signing for future mobile client hosting (`config.testnet.yml`).
-- **Fiber Payer (`fiber-payer`, devnet only):** Funded customer `fnn` node for automated end-to-end channel payments during testing.
+- **Fiber settlement / payer node (`fiber-payer`):** Funded `fnn` node that supplies the Fiber leg of the atomic Lightning swap (`send_payment` into `fiber-hub`'s hold invoice). On devnet it also serves as the demo customer wallet for automated end-to-end tests; on testnet/mainnet `FIBER_PAYER_RPC_URL` points at an operator-funded treasury node, while devnet customer-wallet routes remain disabled.
 - **Bitcoin Regtest & LND Nodes (`bitcoind`, `lnd-hub`, `lnd-customer`, optional outside devnet):** Runs BOLT11 hold invoices (`addholdinvoice`, `settleinvoice`, `cancelinvoice`) hash-locked to Fiber TLCs.
 
 In cloud deployments (`docker-compose.deploy.yml`), only PostgreSQL, CKB RPC, and `fiber-hub` are required; `fiber-payer` and LND containers stay disabled when omitted from environment variables.
+
+### Vision boundary
+
+FiberPay is a managed merchant application on Fiber's open rails. It relies on CKB as the verification/custody root and Fiber channels as the off-chain generation layer, combines Fiber's two core primitives (payment and swap), and keeps assets native via CKB UDT type scripts. The current deployment has one operator hub and one swap coordinator; the hub is replaceable via `FIBER_RPC_URL`, but multi-operator routing and swap markets are not implemented. Lightning swaps today use the LND hold-invoice ↔ Fiber hold-invoice shared-preimage flow; upstream `fnn`'s native CCH is currently a wrapped-BTC 1:1 demonstrator, so `FNN_CCH` is not the active production swap mode.
 
 ## 2. Package Breakdown
 

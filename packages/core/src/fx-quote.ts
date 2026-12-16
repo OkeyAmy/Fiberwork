@@ -23,7 +23,11 @@ export interface FxRatesConfig {
   ckbUsdMicro: bigint;
   rusdUsdMicro: bigint;
   btcUsd: bigint;
+  /** Optional per-symbol USD price in micro-USD (1 USD = 1_000_000) for custom whitelisted UDTs. */
+  assetUsdMicroMap?: Record<string, bigint>;
 }
+
+const USD_STABLECOIN_SYMBOLS = new Set(['RUSD', 'USDI', 'USDT', 'USDC']);
 
 export interface QuoteOrderInput {
   amountNgnKobo: bigint | string;
@@ -101,9 +105,54 @@ export function ceilDiv(numerator: bigint, denominator: bigint): bigint {
   return (numerator + denominator - 1n) / denominator;
 }
 
+function parseAssetUsdMicroJson(raw: string | undefined): Record<string, bigint> | undefined {
+  if (!raw || !raw.trim()) {
+    return undefined;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new RangeError('ASSET_USD_MICRO_JSON must be valid JSON object mapping symbol -> positive integer micro-USD');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new RangeError('ASSET_USD_MICRO_JSON must be a JSON object');
+  }
+  const out: Record<string, bigint> = {};
+  for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+    const sym = k.trim().toUpperCase();
+    if (!sym) continue;
+    const strVal = typeof v === 'number' && Number.isInteger(v) ? String(v) : typeof v === 'string' ? v.trim() : '';
+    if (!POSITIVE_INT_RE.test(strVal)) {
+      throw new RangeError(`ASSET_USD_MICRO_JSON[${sym}] must be a positive integer string`);
+    }
+    const big = BigInt(strVal);
+    if (big <= 0n) {
+      throw new RangeError(`ASSET_USD_MICRO_JSON[${sym}] must be greater than zero`);
+    }
+    out[sym] = big;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 export function loadFxRatesConfig(
   env: Record<string, string | undefined> = process.env,
 ): FxRatesConfig {
+  const assetUsdMicroMap = parseAssetUsdMicroJson(env.ASSET_USD_MICRO_JSON);
+  if (env.USDI_USD_MICRO && env.USDI_USD_MICRO.trim() !== '') {
+    const usdiVal = parsePositiveEnvBigInt(env.USDI_USD_MICRO, DEFAULT_RUSD_USD_MICRO, 'USDI_USD_MICRO');
+    return {
+      ngnPerUsd: parsePositiveEnvBigInt(env.NGN_PER_USD, DEFAULT_NGN_PER_USD, 'NGN_PER_USD'),
+      ckbUsdMicro: parsePositiveEnvBigInt(env.CKB_USD_MICRO, DEFAULT_CKB_USD_MICRO, 'CKB_USD_MICRO'),
+      rusdUsdMicro: parsePositiveEnvBigInt(
+        env.RUSD_USD_MICRO,
+        DEFAULT_RUSD_USD_MICRO,
+        'RUSD_USD_MICRO',
+      ),
+      btcUsd: parsePositiveEnvBigInt(env.BTC_USD, DEFAULT_BTC_USD, 'BTC_USD'),
+      assetUsdMicroMap: { ...assetUsdMicroMap, USDI: usdiVal },
+    };
+  }
   return {
     ngnPerUsd: parsePositiveEnvBigInt(env.NGN_PER_USD, DEFAULT_NGN_PER_USD, 'NGN_PER_USD'),
     ckbUsdMicro: parsePositiveEnvBigInt(env.CKB_USD_MICRO, DEFAULT_CKB_USD_MICRO, 'CKB_USD_MICRO'),
@@ -113,6 +162,7 @@ export function loadFxRatesConfig(
       'RUSD_USD_MICRO',
     ),
     btcUsd: parsePositiveEnvBigInt(env.BTC_USD, DEFAULT_BTC_USD, 'BTC_USD'),
+    ...(assetUsdMicroMap ? { assetUsdMicroMap } : {}),
   };
 }
 
@@ -145,13 +195,26 @@ export function resolveDefaultLightningSpreadBps(
 
 export function getAssetUsdMicro(assetSymbol: string, rates: FxRatesConfig): bigint {
   const symbol = assetSymbol.trim().toUpperCase();
+  const custom = rates.assetUsdMicroMap?.[symbol];
+  if (custom !== undefined) {
+    return assertPositiveBigInt(custom, `rates.assetUsdMicroMap.${symbol}`);
+  }
   if (symbol === 'CKB') {
     return assertPositiveBigInt(rates.ckbUsdMicro, 'rates.ckbUsdMicro');
   }
-  if (symbol === 'RUSD') {
+  if (USD_STABLECOIN_SYMBOLS.has(symbol)) {
     return assertPositiveBigInt(rates.rusdUsdMicro, 'rates.rusdUsdMicro');
   }
   throw new Error(`Unsupported asset symbol for FX quote: ${assetSymbol}`);
+}
+
+export function isAssetQuotable(assetSymbol: string, rates: FxRatesConfig): boolean {
+  try {
+    getAssetUsdMicro(assetSymbol, rates);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

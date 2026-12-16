@@ -1,4 +1,4 @@
-import { convertAssetToNgnKobo } from '@fiberpay/core';
+import { convertAssetToNgnKobo, isAssetQuotable } from '@fiberpay/core';
 import { getAssetBySymbol, listAssets } from '@fiberpay/db';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -141,7 +141,7 @@ export async function registerMerchantRoutes(app: FastifyInstance, ctx: AppConte
       const decimals = assetMap.get(symbol)?.decimals ?? 8;
       const available = BigInt(row.availableBalance);
       let estimatedNgnKobo = '0';
-      if (available > 0n && (symbol === 'CKB' || symbol === 'RUSD')) {
+      if (available > 0n && isAssetQuotable(symbol, ctx.rates)) {
         estimatedNgnKobo = convertAssetToNgnKobo(symbol, available, ctx.rates, decimals).toString(
           10,
         );

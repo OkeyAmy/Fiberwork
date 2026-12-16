@@ -52,6 +52,12 @@ export async function registerWalletRoutes(app: FastifyInstance, ctx: AppContext
   });
 
   app.get('/api/customer-wallet/status', async () => {
+    // Devnet demo-wallet telemetry only. Outside devnet, FIBER_PAYER_RPC_URL may be an
+    // operator treasury node and must not be exposed through this unauthenticated route.
+    if (ctx.config.ckbNetwork !== 'devnet') {
+      return { fiberPayer: null, lndCustomer: null };
+    }
+
     const [fiberTuple, lndTuple] = await Promise.all([
       ctx.fiberPayer
         ? Promise.all([
