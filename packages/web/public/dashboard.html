@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dashboard — FiberPay</title>
+    <link rel="icon" href="/assets/brand/mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/css/tokens.css" />
+    <link rel="stylesheet" href="/css/base.css" />
+    <link rel="stylesheet" href="/css/dashboard.css" />
+    <script>
+      // Send signed-out visitors to login before anything paints.
+      if (!localStorage.getItem('fiberpay.web.session')) location.replace('/login');
+    </script>
+  </head>
+  <body class="app">
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <symbol id="i-home" viewBox="0 0 20 20"><path d="M3 9.5 10 4l7 5.5V16a1 1 0 0 1-1 1h-3.5v-4.5h-5V17H4a1 1 0 0 1-1-1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /></symbol>
+        <symbol id="i-pay" viewBox="0 0 20 20"><rect x="2.8" y="4.8" width="14.4" height="10.4" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M2.8 8.3h14.4M6 12.2h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></symbol>
+        <symbol id="i-link" viewBox="0 0 20 20"><path d="M8.5 11.5a3 3 0 0 0 4.2 0l2.6-2.6a3 3 0 0 0-4.2-4.2l-.9.9M11.5 8.5a3 3 0 0 0-4.2 0l-2.6 2.6a3 3 0 0 0 4.2 4.2l.9-.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></symbol>
+        <symbol id="i-out" viewBox="0 0 20 20"><path d="M10 13V3.5M6.5 7 10 3.5 13.5 7M3.5 12.5V15a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5v-2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></symbol>
+        <symbol id="i-people" viewBox="0 0 20 20"><circle cx="7.5" cy="7" r="2.8" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M2.8 16c.6-2.6 2.4-4 4.7-4s4.1 1.4 4.7 4M13 4.6a2.6 2.6 0 0 1 0 5M14.6 12.2c1.4.5 2.3 1.8 2.6 3.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></symbol>
+        <symbol id="i-gear" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M10 2.8v2M10 15.2v2M17.2 10h-2M4.8 10h-2M15.1 4.9l-1.4 1.4M6.3 13.7l-1.4 1.4M15.1 15.1l-1.4-1.4M6.3 6.3 4.9 4.9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></symbol>
+        <symbol id="i-logout" viewBox="0 0 20 20"><path d="M12 6.5V5a1.5 1.5 0 0 0-1.5-1.5h-5A1.5 1.5 0 0 0 4 5v10a1.5 1.5 0 0 0 1.5 1.5h5A1.5 1.5 0 0 0 12 15v-1.5M8.5 10h8.5M14.5 7.5 17 10l-2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></symbol>
+        <symbol id="i-help" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M8 8a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.3v.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /><circle cx="10" cy="14" r=".9" fill="currentColor" /></symbol>
+        <symbol id="i-arrow" viewBox="0 0 20 20"><path d="M7 13 13 7M8 7h5v5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></symbol>
+        <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4.5v11M4.5 10h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></symbol>
+        <symbol id="i-search" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.2" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="m13 13 3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></symbol>
+        <symbol id="i-refresh" viewBox="0 0 20 20"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 4v3.5h-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></symbol>
+        <symbol id="i-chev" viewBox="0 0 20 20"><path d="m12 6-4 4 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></symbol>
+        <symbol id="i-menu" viewBox="0 0 20 20"><path d="M3.5 6h13M3.5 10h13M3.5 14h13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></symbol>
+        <symbol id="i-pulse" viewBox="0 0 20 20"><path d="M2.5 10h3l2-5 3 10 2-5h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></symbol>
+        <symbol id="i-wallet" viewBox="0 0 20 20"><path d="M15.5 6.5V5a1.5 1.5 0 0 0-1.5-1.5H5A2 2 0 0 0 3 5.5v9A2 2 0 0 0 5 16.5h10.5A1.5 1.5 0 0 0 17 15V8a1.5 1.5 0 0 0-1.5-1.5H5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /><circle cx="13.5" cy="11.5" r="1.1" fill="currentColor" /></symbol>
+      </defs>
+    </svg>
+
+    <div class="app-shell" id="shell">
+      <!-- Sidebar -->
+      <aside class="sidebar" id="sidebar">
+        <div class="sb-top">
+          <a href="/" class="brand" aria-label="FiberPay home">
+            <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+              <rect width="32" height="32" rx="9" fill="#1e4fd6" />
+              <path d="M9.5 15 15 9.5M9.5 22.5 22.5 9.5M17 22.5l5.5-5.5" stroke="#fff" stroke-width="3" stroke-linecap="round" />
+            </svg>
+            <span class="brand-word">FiberPay</span>
+          </a>
+          <button class="sb-collapse" id="collapse" type="button" aria-label="Collapse sidebar"><svg width="16" height="16"><use href="#i-chev" /></svg></button>
+        </div>
+
+        <div class="switcher-wrap">
+          <button class="switcher" type="button" id="account-switcher" aria-haspopup="menu" aria-expanded="false" aria-controls="workspace-menu">
+            <span class="switcher-ico" id="acct-initial">·</span>
+            <span class="switcher-text">
+              <strong id="acct-name"><span class="skeleton"></span></strong>
+              <small id="acct-kind">Loading…</small>
+            </span>
+            <svg class="chev" width="16" height="16" viewBox="0 0 20 20"><path d="m6 8 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          </button>
+          <div class="ws-menu" id="workspace-menu" role="menu" hidden></div>
+        </div>
+
+        <nav class="nav" id="nav" aria-label="Dashboard">
+          <span class="nav-indicator" id="nav-indicator" aria-hidden="true"></span>
+          <div class="nav-group-label">Main menu</div>
+          <a class="nav-item" href="#overview" data-view="overview"><svg width="18" height="18"><use href="#i-home" /></svg><span class="label">Overview</span></a>
+          <a class="nav-item" href="#payments" data-view="payments"><svg width="18" height="18"><use href="#i-pay" /></svg><span class="label">Payments</span><span class="count" id="count-payments">0</span></a>
+          <a class="nav-item" href="#links" data-view="links" data-mode="getpaid"><svg width="18" height="18"><use href="#i-link" /></svg><span class="label">Payment links</span><span class="count" id="count-links">0</span></a>
+          <a class="nav-item" href="#payouts" data-view="payouts" data-mode="getpaid"><svg width="18" height="18"><use href="#i-out" /></svg><span class="label">Payouts</span></a>
+          <a class="nav-item" href="#freelancers" data-view="freelancers" data-mode="paying"><svg width="18" height="18"><use href="#i-people" /></svg><span class="label">Freelancers</span></a>
+          <div class="nav-group-label">Account</div>
+          <a class="nav-item" href="#settings" data-view="settings"><svg width="18" height="18"><use href="#i-gear" /></svg><span class="label">Settings</span></a>
+        </nav>
+
+        <div class="sb-bottom">
+          <div class="user-row">
+            <span class="identicon" id="identicon"></span>
+            <span class="switcher-text">
+              <strong id="user-name">—</strong>
+              <small id="user-addr" class="mono">—</small>
+            </span>
+          </div>
+          <a class="nav-item" href="/#developers"><svg width="18" height="18"><use href="#i-help" /></svg><span class="label">Help &amp; docs</span></a>
+          <button class="nav-item" type="button" id="logout" style="width: 100%"><svg width="18" height="18"><use href="#i-logout" /></svg><span class="label">Log out</span></button>
+        </div>
+      </aside>
+
+      <!-- Main -->
+      <main class="main">
+        <div class="preview-banner" id="sandbox-banner" hidden>
+          <svg width="16" height="16"><use href="#i-pulse" /></svg>
+          <span id="sandbox-text">Sandbox mode. Payments and payouts here are simulated.</span>
+        </div>
+
+        <header class="topbar">
+          <div style="display: flex; gap: 12px; align-items: flex-start">
+            <button class="icon-btn menu-btn" id="menu" type="button" aria-label="Open menu"><svg width="18" height="18"><use href="#i-menu" /></svg></button>
+            <div>
+              <h1 id="greeting">Welcome back</h1>
+              <p class="sub" id="greeting-sub">Here's what's happening with your payments.</p>
+            </div>
+          </div>
+          <div class="top-actions">
+            <span class="pill-btn hide-sm" id="net-pill"><span class="status-dot" id="net-dot"></span><span id="net-label">Checking network…</span></span>
+            <button class="icon-btn" id="refresh" type="button" aria-label="Refresh"><svg width="18" height="18"><use href="#i-refresh" /></svg></button>
+            <a class="btn btn-primary btn-sm btn-app" id="primary-cta" href="#links"><svg width="16" height="16"><use href="#i-plus" /></svg><span id="primary-cta-label">New payment link</span></a>
+          </div>
+        </header>
+
+        <!-- Overview -->
+        <section class="view" id="view-overview" data-view-panel="overview">
+          <div class="grid-kpi">
+            <article class="panel" style="--i: 0">
+              <div class="panel-head">
+                <span class="panel-title"><span class="chip-ico chip-blue"><svg width="16" height="16"><use href="#i-wallet" /></svg></span><span id="kpi1-label">Balance</span></span>
+                <a class="corner-btn" href="#payouts" id="kpi1-link" aria-label="Open"><svg width="16" height="16"><use href="#i-arrow" /></svg></a>
+              </div>
+              <div class="kpi-body">
+                <div>
+                  <div class="kpi-num"><span id="kpi1">₦0</span></div>
+                  <div class="kpi-delta" id="kpi1-note">Nothing received yet</div>
+                </div>
+                <div class="dots is-empty" data-dots="12x5" data-color="var(--blue-500)"></div>
+              </div>
+            </article>
+            <article class="panel" style="--i: 1">
+              <div class="panel-head">
+                <span class="panel-title"><span class="chip-ico chip-indigo"><svg width="16" height="16"><use href="#i-pay" /></svg></span><span id="kpi2-label">Payments</span></span>
+                <a class="corner-btn" href="#payments" aria-label="Open"><svg width="16" height="16"><use href="#i-arrow" /></svg></a>
+              </div>
+              <div class="kpi-body">
+                <div>
+                  <div class="kpi-num"><span id="kpi2">0</span></div>
+                  <div class="kpi-delta" id="kpi2-note">Paid orders, all time</div>
+                </div>
+                <div class="dots is-empty" data-dots="12x5" data-color="#6366f1"></div>
+              </div>
+            </article>
+            <article class="panel" style="--i: 2">
+              <div class="panel-head">
+                <span class="panel-title"><span class="chip-ico chip-cyan"><svg width="16" height="16"><use href="#i-link" /></svg></span><span id="kpi3-label">Active links</span></span>
+                <a class="corner-btn" href="#links" id="kpi3-link" aria-label="Open"><svg width="16" height="16"><use href="#i-arrow" /></svg></a>
+              </div>
+              <div class="kpi-body">
+                <div>
+                  <div class="kpi-num"><span id="kpi3">0</span></div>
+                  <div class="kpi-delta" id="kpi3-note">Share one to get paid</div>
+                </div>
+                <div class="dots is-empty" data-dots="12x5" data-color="#0ea5e9"></div>
+              </div>
+            </article>
+          </div>
+
+          <div class="grid-main">
+            <article class="panel chart-card" style="--i: 3">
+              <div class="panel-head">
+                <span class="panel-title"><span class="chip-ico chip-blue"><svg width="16" height="16"><use href="#i-pulse" /></svg></span><span id="chart-title">Payment activity</span></span>
+                <span class="tag-soft">Last 30 days</span>
+              </div>
+              <div class="kpi-body">
+                <div>
+                  <div class="kpi-num"><span id="chart-total">₦0</span><small id="chart-unit">received</small></div>
+                </div>
+                <div class="legend">
+                  <span><i style="background: var(--blue-600)"></i>Fiber</span>
+                  <span><i style="background: var(--cyan-400)"></i>Lightning</span>
+                </div>
+              </div>
+              <div class="chart-area">
+                <div class="dots dots-lg" id="chart-dots"></div>
+                <div class="chart-empty" id="chart-empty">
+                  <div>
+                    <strong id="chart-empty-title">No payments yet</strong>
+                    <span id="chart-empty-sub">Daily totals show up here once money moves.</span>
+                  </div>
+                </div>
+              </div>
+              <div class="chart-axis" id="chart-axis"></div>
+            </article>
+
+            <article class="panel" style="--i: 4">
+              <div class="panel-head">
+                <span class="panel-title"><span class="chip-ico chip-indigo"><svg width="16" height="16"><use href="#i-pulse" /></svg></span>Network</span>
+                <button class="corner-btn" type="button" id="net-refresh" aria-label="Recheck"><svg width="16" height="16"><use href="#i-refresh" /></svg></button>
+              </div>
+              <div class="net-list" id="net-list">
+                <div class="net-row"><span class="skeleton" style="width: 100%"></span></div>
+                <div class="net-row"><span class="skeleton" style="width: 100%"></span></div>
+                <div class="net-row"><span class="skeleton" style="width: 100%"></span></div>
+              </div>
+              <div class="net-stats">
+                <div><strong id="net-network">—</strong><span>Network</span></div>
+                <div><strong id="net-offramp">—</strong><span>Bank payouts</span></div>
+                <div><strong id="net-tip">—</strong><span>CKB block</span></div>
+              </div>
+            </article>
+          </div>
+
+          <article class="panel table-card" style="--i: 5">
+            <div class="panel-head">
+              <span class="panel-title" id="recent-title">Recent payments</span>
+              <label class="search hide-sm"><svg width="16" height="16"><use href="#i-search" /></svg><input type="search" placeholder="Search payments" id="recent-search" /></label>
+            </div>
+            <table class="data">
+              <thead>
+                <tr><th>Reference</th><th>Amount</th><th>Rail</th><th>Status</th><th class="hide-sm">Date</th></tr>
+              </thead>
+              <tbody id="recent-body"></tbody>
+            </table>
+            <div class="empty" id="recent-empty" hidden></div>
+          </article>
+        </section>
+
+        <!-- Payments -->
+        <section class="view" data-view-panel="payments">
+          <div class="view-head"><div><h2>Payments</h2><p id="payments-sub">Every payment, its rail and its status.</p></div></div>
+          <article class="panel table-card" style="margin-top: 0">
+            <table class="data">
+              <thead><tr><th>Reference</th><th>Amount</th><th>Rail</th><th>Status</th><th class="hide-sm">Date</th></tr></thead>
+              <tbody id="payments-body"></tbody>
+            </table>
+            <div class="empty" id="payments-empty" hidden></div>
+          </article>
+        </section>
+
+        <!-- Payment links -->
+        <section class="view" data-view-panel="links">
+          <div class="view-head"><div><h2>Payment links</h2><p>Reusable links and QR codes a company can pay from.</p></div><button class="btn btn-primary btn-sm btn-app" type="button" data-action="new-link"><svg width="16" height="16"><use href="#i-plus" /></svg><span>New link</span></button></div>
+          <article class="panel table-card" style="margin-top: 0">
+            <table class="data">
+              <thead><tr><th>Title</th><th>Amount</th><th>Rail</th><th>Status</th><th class="hide-sm">Link</th><th class="col-actions"><span class="sr-only">Actions</span></th></tr></thead>
+              <tbody id="links-body"></tbody>
+            </table>
+            <div class="empty" id="links-empty" hidden></div>
+          </article>
+        </section>
+
+        <!-- Payouts -->
+        <section class="view" data-view-panel="payouts">
+          <div class="view-head"><div><h2>Payouts</h2><p>Withdraw what you've earned to a CKB wallet or a Nigerian bank account.</p></div><button class="btn btn-primary btn-sm btn-app" type="button" data-action="withdraw"><svg width="16" height="16"><use href="#i-out" /></svg><span>Withdraw</span></button></div>
+          <div class="balance-grid" id="balance-grid"></div>
+          <article class="panel table-card">
+            <table class="data">
+              <thead><tr><th>Destination</th><th>Amount</th><th>Mode</th><th>Status</th><th class="hide-sm">Date</th></tr></thead>
+              <tbody id="payouts-body"></tbody>
+            </table>
+            <div class="empty" id="payouts-empty" hidden></div>
+          </article>
+        </section>
+
+        <!-- Freelancers (company) -->
+        <section class="view" data-view-panel="freelancers">
+          <div class="view-head"><div><h2>Freelancers</h2><p>The people you've paid through FiberPay.</p></div><button class="btn btn-ghost btn-sm btn-app" type="button" data-action="invite"><svg width="16" height="16"><use href="#i-link" /></svg><span>Copy invite link</span></button></div>
+          <article class="panel table-card" style="margin-top: 0">
+            <table class="data">
+              <thead><tr><th>Freelancer</th><th>Paid</th><th>Payments</th><th class="hide-sm">Last paid</th><th class="col-actions"><span class="sr-only">Actions</span></th></tr></thead>
+              <tbody id="freelancers-body"></tbody>
+            </table>
+            <div class="empty" id="freelancers-empty" hidden></div>
+          </article>
+        </section>
+
+        <!-- Settings -->
+        <section class="view" data-view-panel="settings">
+          <div class="view-head"><div><h2>Settings</h2><p>Your account and the wallet you sign in with.</p></div></div>
+          <article class="panel">
+            <dl id="settings-list"></dl>
+          </article>
+
+          <article class="panel settings-form" data-mode="getpaid" style="margin-top: 14px">
+            <div class="panel-head">
+              <span class="panel-title"><span class="chip-ico chip-blue"><svg width="16" height="16"><use href="#i-wallet" /></svg></span>Payout details</span>
+            </div>
+            <p class="panel-sub">Where withdrawals go. Bank details stay private: they're never shown on your payment links.</p>
+            <form id="profile-form" class="form-grid" novalidate>
+              <label class="field" id="pf-name">
+                <span>Name on your payment links</span>
+                <input class="input" id="pf-business" maxlength="140" autocomplete="organization" />
+                <small class="field-error" hidden>Enter a name.</small>
+              </label>
+              <label class="field">
+                <span>Type of work</span>
+                <select class="select" id="pf-category"></select>
+              </label>
+              <label class="field">
+                <span>Bank</span>
+                <select class="select" id="pf-bank"><option value="">Choose a bank</option></select>
+              </label>
+              <label class="field" id="pf-acct">
+                <span>Account number</span>
+                <input class="input mono" id="pf-account" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="10 digits" />
+                <small class="field-error" hidden>Account numbers are 10 digits.</small>
+              </label>
+              <label class="field">
+                <span>Account name</span>
+                <input class="input" id="pf-account-name" maxlength="140" autocomplete="off" placeholder="As it appears on the account" />
+              </label>
+              <label class="field form-span">
+                <span>CKB wallet for payouts</span>
+                <input class="input mono" id="pf-wallet" autocomplete="off" placeholder="ckt1… or ckb1…" />
+                <small>Defaults to the wallet you sign in with.</small>
+              </label>
+              <div class="form-actions form-span">
+                <span class="form-saved" id="pf-saved" hidden>Saved</span>
+                <button class="btn btn-primary btn-sm" type="submit" id="pf-submit"><span>Save payout details</span></button>
+              </div>
+            </form>
+          </article>
+
+          <article class="panel" data-mode="paying" id="start-getting-paid" style="margin-top: 14px">
+            <div class="panel-head">
+              <span class="panel-title"><span class="chip-ico chip-indigo"><svg width="16" height="16"><use href="#i-people" /></svg></span>Also get paid as a freelancer</span>
+            </div>
+            <p class="panel-sub">Add a payee profile to this wallet to send payment links and withdraw what you earn. You can switch between paying and getting paid any time.</p>
+            <div style="margin-top: 14px"><button class="btn btn-primary btn-sm" type="button" data-action="start-getting-paid"><span>Start getting paid</span></button></div>
+          </article>
+        </section>
+      </main>
+    </div>
+
+    <!-- Create payment link drawer -->
+    <div class="sheet-backdrop" id="sheet-backdrop"></div>
+    <aside class="sheet" id="link-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" aria-hidden="true" inert>
+      <div class="sheet-head">
+        <div>
+          <h2 id="sheet-title">New payment link</h2>
+          <p id="sheet-sub">A link and QR code a company can pay you from.</p>
+        </div>
+        <button class="icon-btn" type="button" data-close-sheet aria-label="Close"><svg width="16" height="16" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg></button>
+      </div>
+
+      <form class="sheet-body" id="link-form" novalidate>
+        <div class="sheet-form" id="link-fields">
+          <div class="form-alert" id="link-alert" hidden></div>
+
+          <label class="field" id="f-title" style="--i: 0">
+            <span class="field-row"><span>What's it for?</span><span class="counter" id="title-count">0/120</span></span>
+            <input class="input" name="title" id="link-title" maxlength="120" placeholder="e.g. Brand identity — milestone 1" autocomplete="off" required />
+            <small class="field-error" id="title-error" hidden>Give the link a title so the company knows what they're paying for.</small>
+          </label>
+
+          <label class="field" style="--i: 1">
+            <span class="field-row"><span>Note for the client <span class="muted" style="font-weight: 400">(optional)</span></span><span class="counter" id="desc-count">0/280</span></span>
+            <textarea class="input textarea" name="description" id="link-desc" maxlength="280" placeholder="Scope, invoice number or anything else they should see"></textarea>
+          </label>
+
+          <div class="field" style="--i: 2">
+            <span>Amount</span>
+            <div class="segmented" data-segmented="amountMode">
+              <span class="segmented-thumb"></span>
+              <button type="button" data-value="fixed" aria-pressed="true">Fixed amount</button>
+              <button type="button" data-value="open" aria-pressed="false">Client enters it</button>
+            </div>
+          </div>
+
+          <div class="collapse" id="amount-wrap" style="--i: 3">
+            <div>
+              <label class="field" id="f-amount">
+                <span class="money"><span>₦</span><input name="amount" id="link-amount" inputmode="decimal" placeholder="250,000" autocomplete="off" /></span>
+                <small class="field-error" id="amount-error" hidden>Enter an amount above ₦0.</small>
+                <small id="amount-hint">Charged in naira, settled in the asset below.</small>
+              </label>
+            </div>
+          </div>
+
+          <div class="field" style="--i: 4">
+            <span>Payment rail</span>
+            <div class="segmented" data-segmented="rail">
+              <span class="segmented-thumb"></span>
+              <button type="button" data-value="FIBER" aria-pressed="true">Fiber</button>
+              <button type="button" data-value="LIGHTNING" aria-pressed="false">Lightning</button>
+            </div>
+            <small id="rail-hint">Nervos Fiber: 0% fee, settles in seconds.</small>
+          </div>
+
+          <label class="field" style="--i: 5">
+            <span>You receive</span>
+            <select class="select" name="assetSymbol" id="link-asset">
+              <option value="RUSD">RUSD</option>
+            </select>
+            <small>The asset credited to your FiberPay balance.</small>
+          </label>
+        </div>
+
+        <div class="link-done" id="link-done" hidden>
+          <span class="done-check"><svg width="24" height="24" viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg></span>
+          <h3 id="done-title">Your link is ready</h3>
+          <p id="done-sub">Send it to the company you're working with.</p>
+          <div class="qr-frame"><img id="done-qr" alt="QR code for the payment link" /></div>
+          <div class="copy-row"><code id="done-url"></code><button class="btn btn-sm btn-primary" type="button" id="done-copy">Copy</button></div>
+          <div class="link-actions">
+            <a class="btn btn-sm btn-ghost" id="done-open" target="_blank" rel="noopener">Open checkout</a>
+            <a class="btn btn-sm btn-ghost" id="done-print" target="_blank" rel="noopener">Print QR card</a>
+          </div>
+        </div>
+      </form>
+
+      <div class="sheet-foot" id="foot-form">
+        <button class="btn btn-ghost btn-sm" type="button" data-close-sheet>Cancel</button>
+        <button class="btn btn-primary btn-sm" type="submit" form="link-form" id="link-submit"><span>Create link</span></button>
+      </div>
+      <div class="sheet-foot" id="foot-done" hidden>
+        <button class="btn btn-ghost btn-sm" type="button" id="link-another">Create another</button>
+        <button class="btn btn-primary btn-sm" type="button" data-close-sheet>Done</button>
+      </div>
+    </aside>
+
+    <!-- Withdraw drawer -->
+    <aside class="sheet" id="withdraw-sheet" role="dialog" aria-modal="true" aria-labelledby="wd-title" aria-hidden="true" inert>
+      <div class="sheet-head">
+        <div><h2 id="wd-title">Withdraw</h2><p>Move your FiberPay balance out.</p></div>
+        <button class="icon-btn" type="button" data-close-sheet aria-label="Close"><svg width="16" height="16" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg></button>
+      </div>
+      <form class="sheet-body" id="withdraw-form" novalidate>
+        <div class="sheet-form" id="wd-fields">
+          <div class="form-alert" id="wd-alert" hidden></div>
+          <div class="field" style="--i: 0">
+            <span>Send to</span>
+            <div class="segmented" data-segmented="dest">
+              <span class="segmented-thumb"></span>
+              <button type="button" data-value="BANK" aria-pressed="true">Bank account</button>
+              <button type="button" data-value="WALLET" aria-pressed="false">CKB wallet</button>
+            </div>
+          </div>
+          <label class="field" style="--i: 1">
+            <span>From balance</span>
+            <select class="select" id="wd-asset"></select>
+          </label>
+          <label class="field" id="wd-f-amount" style="--i: 2">
+            <span class="field-row"><span>Amount</span><button type="button" class="link-btn" id="wd-max">Use max</button></span>
+            <span class="money"><input id="wd-amount" inputmode="decimal" placeholder="0.00" autocomplete="off" /><span class="unit" id="wd-unit">RUSD</span></span>
+            <small class="field-error" id="wd-amount-error" hidden>Enter an amount up to your available balance.</small>
+            <small id="wd-available">Available: —</small>
+          </label>
+          <div class="dest-box" id="wd-dest" style="--i: 3"></div>
+          <div class="quote" id="wd-quote" style="--i: 4" hidden></div>
+        </div>
+        <div class="link-done" id="wd-done" hidden>
+          <span class="done-check"><svg width="24" height="24" viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg></span>
+          <h3 id="wd-done-title">Withdrawal requested</h3>
+          <p id="wd-done-sub"></p>
+        </div>
+      </form>
+      <div class="sheet-foot" id="wd-foot">
+        <button class="btn btn-ghost btn-sm" type="button" data-close-sheet>Cancel</button>
+        <button class="btn btn-primary btn-sm" type="submit" form="withdraw-form" id="wd-submit"><span>Withdraw</span></button>
+      </div>
+      <div class="sheet-foot" id="wd-foot-done" hidden>
+        <button class="btn btn-primary btn-sm" type="button" data-close-sheet>Done</button>
+      </div>
+    </aside>
+
+    <!-- Start getting paid drawer -->
+    <aside class="sheet" id="profile-sheet" role="dialog" aria-modal="true" aria-labelledby="ps-title" aria-hidden="true" inert>
+      <div class="sheet-head">
+        <div><h2 id="ps-title">Start getting paid</h2><p>Add a payee profile to this wallet.</p></div>
+        <button class="icon-btn" type="button" data-close-sheet aria-label="Close"><svg width="16" height="16" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg></button>
+      </div>
+      <form class="sheet-body" id="newprofile-form" novalidate>
+        <div class="sheet-form">
+          <div class="form-alert" id="ps-alert" hidden></div>
+          <label class="field" id="ps-f-name" style="--i: 0">
+            <span>Your name or business name</span>
+            <input class="input" id="ps-name" maxlength="140" placeholder="e.g. Tolu Adebayo Design" autocomplete="organization" />
+            <small class="field-error" hidden>Enter the name companies will see.</small>
+            <small>Companies see this on your payment links.</small>
+          </label>
+          <div class="field" style="--i: 1">
+            <span>What do you do?</span>
+            <div class="chips" id="ps-chips" role="group" aria-label="Type of work"></div>
+          </div>
+        </div>
+      </form>
+      <div class="sheet-foot">
+        <button class="btn btn-ghost btn-sm" type="button" data-close-sheet>Cancel</button>
+        <button class="btn btn-primary btn-sm" type="submit" form="newprofile-form" id="ps-submit"><span>Create profile</span></button>
+      </div>
+    </aside>
+
+    <!-- Pay a freelancer drawer -->
+    <aside class="sheet" id="pay-sheet" role="dialog" aria-modal="true" aria-labelledby="pay-title" aria-hidden="true" inert>
+      <div class="sheet-head">
+        <div><h2 id="pay-title">Pay a freelancer</h2><p>Open the payment link they sent you.</p></div>
+        <button class="icon-btn" type="button" data-close-sheet aria-label="Close"><svg width="16" height="16" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg></button>
+      </div>
+      <form class="sheet-body" id="pay-form" novalidate>
+        <div class="sheet-form">
+          <label class="field" id="pay-f-link" style="--i: 0">
+            <span>Payment link</span>
+            <input class="input mono" id="pay-link" placeholder="https://…/s/their-link" autocomplete="off" />
+            <small class="field-error" hidden>Paste a FiberPay payment link (it contains /s/).</small>
+            <small>Paying while signed in records the payment here, under Payments and Freelancers.</small>
+          </label>
+          <div class="recent-payees" id="pay-recent" style="--i: 1"></div>
+        </div>
+      </form>
+      <div class="sheet-foot">
+        <button class="btn btn-ghost btn-sm" type="button" data-close-sheet>Cancel</button>
+        <button class="btn btn-primary btn-sm" type="submit" form="pay-form"><span>Open checkout</span></button>
+      </div>
+    </aside>
+
+    <script type="module" src="/js/dashboard.js"></script>
+  </body>
+</html>

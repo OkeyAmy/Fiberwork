@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FiberPay — Pay freelancers in seconds, settled on Fiber</title>
+    <meta
+      name="description"
+      content="Pay the freelancers you hire instantly over Nervos Fiber or Bitcoin Lightning. They cash out to a CKB wallet or a Nigerian bank account."
+    />
+    <link rel="icon" href="/assets/brand/mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/css/tokens.css" />
+    <link rel="stylesheet" href="/css/base.css" />
+    <link rel="stylesheet" href="/css/landing.css" />
+    <script>
+      // Swap sign-in CTAs for dashboard ones before first paint when a session exists.
+      if (localStorage.getItem('fiberpay.web.session')) document.documentElement.classList.add('is-signed-in');
+    </script>
+  </head>
+  <body>
+    <div class="page-frame">
+      <!-- ================= Nav ================= -->
+      <header class="site-nav" id="nav">
+        <div class="container">
+          <a href="/" class="brand" aria-label="FiberPay home">
+            <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+              <rect width="32" height="32" rx="9" fill="#1e4fd6" />
+              <path d="M9.5 15 15 9.5M9.5 22.5 22.5 9.5M17 22.5l5.5-5.5" stroke="#fff" stroke-width="3" stroke-linecap="round" />
+            </svg>
+            FiberPay
+          </a>
+          <nav class="nav-links" aria-label="Primary">
+            <a href="#how">How it works</a>
+            <a href="#why">Why Fiber</a>
+            <a href="#fees">Fees</a>
+            <a href="#developers">Developers</a>
+          </nav>
+          <div class="nav-actions">
+            <a href="/login" class="btn btn-ghost btn-sm" data-auth="out">Log in</a>
+            <a href="/signup" class="btn btn-primary btn-sm" data-auth="out">Get started</a>
+            <button type="button" class="btn btn-ghost btn-sm" data-auth="in" data-logout>Log out</button>
+            <a href="/dashboard" class="btn btn-primary btn-sm" data-auth="in"><span>Dashboard</span><svg class="arrow" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4" /></svg></a>
+          </div>
+        </div>
+      </header>
+
+      <main>
+        <!-- ================= Hero ================= -->
+        <section class="hero container">
+          <span class="tag" data-reveal><span class="dot"></span>Built on Nervos Fiber</span>
+          <h1 class="display" data-split>Pay your freelancers in <span class="hl">seconds,</span> not weeks</h1>
+          <p class="hero-sub" data-reveal style="--i: 4">
+            FiberPay lets companies pay the people they hire instantly over Nervos Fiber or Bitcoin Lightning.
+            Freelancers cash out to a CKB wallet or a Nigerian bank account. No wire delays, no custodial keys.
+          </p>
+          <div class="hero-ctas" data-reveal style="--i: 5">
+            <a href="/signup" class="btn btn-primary btn-lg" data-auth="out">
+              <span>Get started</span>
+              <svg class="arrow" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4" /></svg>
+            </a>
+            <a href="/login" class="btn btn-lg" data-auth="out">Log in with wallet</a>
+            <a href="/dashboard" class="btn btn-primary btn-lg" data-auth="in">
+              <span>Open your dashboard</span>
+              <svg class="arrow" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4" /></svg>
+            </a>
+          </div>
+          <div class="hero-proof" data-reveal style="--i: 6">
+            <div class="avatar-stack" aria-hidden="true">
+              <span class="avatar" style="background-image: url(https://images.unsplash.com/photo-1602058746304-2aeebbef0462?w=96&h=96&fit=crop&crop=faces&q=80&auto=format)"></span>
+              <span class="avatar" style="background-image: url(https://images.unsplash.com/photo-1542276677-0aab41a6190f?w=96&h=96&fit=crop&crop=faces&q=80&auto=format)"></span>
+              <span class="avatar" style="background-image: url(https://images.unsplash.com/photo-1520451644838-906a72aa7c86?w=96&h=96&fit=crop&crop=faces&q=80&auto=format)"></span>
+              <span class="avatar" style="background-image: url(https://images.unsplash.com/photo-1770419252442-1485fd76cdb2?w=96&h=96&fit=crop&crop=faces&q=80&auto=format)"></span>
+            </div>
+            <span>Companies and freelancers sign in with their own wallet</span>
+          </div>
+
+          <!-- Bento -->
+          <div class="bento">
+            <div class="tile-photo media" data-reveal="scale">
+              <img src="https://images.unsplash.com/photo-1612299273045-362a39972259?w=1100&h=1400&fit=crop&q=80&auto=format" alt="Freelancer smiling while working on a laptop" />
+              <span class="media-hint">hero-freelancer</span>
+              <div class="float-chip" aria-hidden="true">
+                <span class="ico">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8.5 3 3 6-7" /></svg>
+                </span>
+                <div><strong>₦250,000 paid</strong><span>Invoice #1042 · Fiber</span></div>
+              </div>
+            </div>
+
+            <div class="tile-flow" data-reveal="scale" style="--i: 1">
+              <div class="flow-list" id="flow" aria-label="Payment lifecycle">
+                <div class="flow-row"><span>Invoice sent</span><span class="mono">ISSUED</span></div>
+                <div class="flow-row"><span>Company pays</span><span class="mono">VERIFIED</span></div>
+                <div class="flow-row"><span>Freelancer credited</span><span class="mono">SETTLED</span></div>
+              </div>
+            </div>
+
+            <div class="tile-mark" data-reveal="scale" style="--i: 2">
+              <svg viewBox="0 0 32 32" aria-hidden="true">
+                <path d="M7 14.5 14.5 7M7 25 25 7M17.5 25 25 17.5" stroke="#0a1633" stroke-width="4.2" stroke-linecap="round" />
+              </svg>
+            </div>
+
+            <div class="tile-notify" data-reveal="scale" style="--i: 3">
+              <div class="notify">
+                <div class="notify-card" id="notify-card">
+                  <div class="notify-head">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#667085" stroke-width="1.6"><rect x="2" y="3.5" width="12" height="9" rx="2" /><path d="m2.5 5 5.5 4 5.5-4" /></svg>
+                    <span class="eyebrow">Payment received</span>
+                    <span class="badge badge-success">Paid</span>
+                  </div>
+                  <p class="notify-body" id="notify-body">
+                    <strong>Northwind Studio</strong> paid <strong>₦250,000</strong> to Tolu A. for “Brand identity,
+                    milestone 2” in RUSD over Fiber.
+                  </p>
+                </div>
+                <div class="notify-foot">
+                  <span class="eyebrow">
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6" /><path d="m5.5 8 1.8 1.8L10.8 6" /></svg>
+                    Verified by fiber-hub
+                  </span>
+                  <a href="/signup" class="btn">View ledger</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= Statement + Steps ================= -->
+        <section class="section container" id="how">
+          <p class="statement display display-soft" data-reveal>
+            We help companies pay the people they hire the moment the work is approved —
+            <span class="muted">instantly, cheaply, and without anyone holding the keys.</span>
+          </p>
+
+          <div class="steps">
+            <div class="media" data-reveal="scale">
+              <img src="https://images.unsplash.com/photo-1653566031535-bcf33e1c2893?w=1400&h=1050&fit=crop&q=80&auto=format" alt="Company team reviewing work together at a meeting table" loading="lazy" />
+              <span class="media-hint">team-review</span>
+            </div>
+            <div class="step-list">
+              <div class="step" data-reveal>
+                <div><span class="eyebrow">Step 01 · 30 sec</span><h3>Connect a wallet</h3></div>
+                <p>Your freelancer signs a one-time message with MetaMask or a CKB wallet. Outcome: a verified payee, no passwords, no bank forms.</p>
+              </div>
+              <div class="step" data-reveal style="--i: 1">
+                <div><span class="eyebrow">Step 02 · instant</span><h3>Send a payment link</h3></div>
+                <p>They share a fixed-amount link for an invoice or milestone. Outcome: one link per job, priced in Naira.</p>
+              </div>
+              <div class="step" data-reveal style="--i: 2">
+                <div><span class="eyebrow">Step 03 · seconds</span><h3>You pay</h3></div>
+                <p>Pay from any Fiber or Bitcoin Lightning wallet. Outcome: the invoice flips to PAID live, for both of you.</p>
+              </div>
+              <div class="step" data-reveal style="--i: 3">
+                <div><span class="eyebrow">Step 04 · when ready</span><h3>They withdraw</h3></div>
+                <p>Freelancers cash out to a CKB wallet on Layer 1 or a Nigerian bank account. Outcome: stamp duty and VAT calculated for them.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= Why ================= -->
+        <section class="section container" id="why">
+          <div class="center-head">
+            <span class="tag" data-reveal>Why it works</span>
+            <h2 class="display" data-reveal style="--i: 1">Settlement you can <span class="hl">verify</span></h2>
+            <p data-reveal style="--i: 2">
+              Payments settle off-chain in Fiber channels and every one is checked before it's credited, so your
+              finance team and your freelancers see the same proof of payment.
+            </p>
+          </div>
+          <div class="features">
+            <article class="feature card" data-reveal>
+              <span class="feature-ico">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6L12 3Z" /><path d="m9 12 2 2 4-4" /></svg>
+              </span>
+              <h3>Strict verification</h3>
+              <p>Every payment is checked against the invoice: paid, exact asset, exact amount, not expired.</p>
+            </article>
+            <article class="feature card" data-reveal style="--i: 1">
+              <span class="feature-ico">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11l3 3v13H5z" /><path d="M9 9h6M9 13h6M9 17h4" /></svg>
+              </span>
+              <h3>Append-only ledger</h3>
+              <p>An audit trail that can't be edited or deleted. No invoice can be credited twice.</p>
+            </article>
+            <article class="feature card" data-reveal style="--i: 2">
+              <span class="feature-ico">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z" /></svg>
+              </span>
+              <h3>Pay in BTC, they get stablecoin</h3>
+              <p>Pay over Fiber or Bitcoin Lightning. Your freelancer can be credited in RUSD or CKB.</p>
+            </article>
+            <article class="feature card" data-reveal style="--i: 3">
+              <span class="feature-ico">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4" /><path d="m11 12 8-8M16 7l2 2M14 9l2 2" /></svg>
+              </span>
+              <h3>No one holds the keys</h3>
+              <p>Everyone signs in with their own wallet. FiberPay never holds withdrawal keys.</p>
+            </article>
+          </div>
+        </section>
+
+        <!-- ================= Fees ================= -->
+        <section class="section container" id="fees">
+          <div class="center-head">
+            <span class="tag" data-reveal>Pricing</span>
+            <h2 class="display" data-reveal style="--i: 1">Honest fees, <span class="hl">shown</span> up front</h2>
+          </div>
+          <div class="fees">
+            <div class="fee" data-reveal>
+              <div class="fee-num"><span data-count="0" data-suffix="%">0%</span></div>
+              <h3>Fiber payment fee</h3>
+              <p>Paying a freelancer over Fiber costs nothing.</p>
+            </div>
+            <div class="fee" data-reveal style="--i: 1">
+              <div class="fee-num"><span data-count="0.4" data-decimals="1" data-suffix="%">0.4%</span></div>
+              <h3>Lightning swap spread</h3>
+              <p>Only when you pay in Bitcoin Lightning (0.3–0.5%).</p>
+            </div>
+            <div class="fee" data-reveal style="--i: 2">
+              <div class="fee-num"><span data-count="1.5" data-decimals="1" data-suffix="%">1.5%</span></div>
+              <h3>Stamp duty on bank payouts</h3>
+              <p>On freelancer bank withdrawals, under NRS Circular 2026/21.</p>
+            </div>
+            <div class="fee" data-reveal style="--i: 3">
+              <div class="fee-num"><span data-count="0" data-suffix="%">0%</span></div>
+              <h3>VAT</h3>
+              <p>Shown on every withdrawal quote before you confirm.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= Developers ================= -->
+        <section class="section container" id="developers">
+          <div class="dev" data-reveal="scale">
+            <div>
+              <span class="tag">For developers</span>
+              <h2 class="display">Pay from <span class="hl">your</span> own tools</h2>
+              <p>Create payment sessions server-to-server from your project, HR or invoicing system with an API key.</p>
+              <ul class="dev-list">
+                <li><code>POST</code> /api/v1/checkout/sessions</li>
+                <li><code>GET&nbsp;</code> /api/orders/:id/events — live SSE status</li>
+                <li><code>GET&nbsp;</code> /api/v1/rates — NGN quotes per asset</li>
+              </ul>
+            </div>
+            <div class="code">
+              <div class="code-head"><i></i><i></i><i></i><span>checkout.ts</span></div>
+<pre><span class="k">import</span> { FiberPay } <span class="k">from</span> <span class="s">'@fiberpay/checkout-sdk'</span>;
+
+<span class="k">const</span> fp = <span class="k">new</span> <span class="n">FiberPay</span>({
+  <span class="c">// Store API key from your dashboard (fp_live_…)</span>
+  storeKey: process.env.<span class="n">FIBERPAY_KEY</span>,
+  baseUrl: <span class="s">'https://pay.yourdomain.com'</span>,
+});
+
+<span class="k">const</span> { session } = <span class="k">await</span> fp.<span class="n">createCheckout</span>({
+  amountNgn: <span class="n">250000</span>,
+  assetSymbol: <span class="s">'RUSD'</span>,
+  rail: <span class="s">'FIBER'</span>,
+  externalOrderRef: <span class="s">'invoice_1042'</span>,
+});</pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= CTA ================= -->
+        <section class="cta container">
+          <h2 class="display" data-reveal>Pay your next freelancer in <span class="hl">seconds</span></h2>
+          <div class="hero-ctas" data-reveal style="--i: 1">
+            <a href="/signup" class="btn btn-primary btn-lg" data-auth="out">
+              <span>Get started</span>
+              <svg class="arrow" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4" /></svg>
+            </a>
+            <a href="/login" class="btn btn-lg" data-auth="out">Log in</a>
+            <a href="/dashboard" class="btn btn-primary btn-lg" data-auth="in">
+              <span>Open your dashboard</span>
+              <svg class="arrow" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4" /></svg>
+            </a>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <div class="container">
+          <a href="/" class="brand" style="font-size: 1.125rem">FiberPay</a>
+          <p class="footer-note">
+            FiberPay runs on Nervos Fiber v0.11.0-rc2, which upstream marks for devnet and testnet evaluation. Bank
+            payouts run in sandbox mode until a live VASP is configured. CKB Layer-1 withdrawals are live on the
+            configured network.
+          </p>
+        </div>
+      </footer>
+    </div>
+
+    <script type="module">
+      import { initMotion } from '/js/motion.js';
+      import { signOut } from '/js/wallet.js';
+      initMotion();
+
+      // Signed-in nav: log out without leaving the page.
+      document.querySelectorAll('[data-logout]').forEach((btn) =>
+        btn.addEventListener('click', async () => {
+          btn.classList.add('is-loading');
+          try {
+            await signOut();
+          } catch {
+            /* local session is cleared either way */
+          }
+          document.documentElement.classList.remove('is-signed-in');
+          btn.classList.remove('is-loading');
+        }),
+      );
+
+      // Sticky nav shadow
+      const nav = document.getElementById('nav');
+      const onScroll = () => nav.classList.toggle('is-scrolled', scrollY > 8);
+      addEventListener('scroll', onScroll, { passive: true });
+      onScroll();
+
+      // Payment lifecycle: step through rows
+      const rows = [...document.querySelectorAll('#flow .flow-row')];
+      let step = 0;
+      const advanceFlow = () => {
+        rows.forEach((r, i) => {
+          r.classList.toggle('is-active', i === step);
+          r.classList.toggle('is-done', i < step);
+        });
+        step = (step + 1) % (rows.length + 1);
+      };
+      advanceFlow();
+      setInterval(advanceFlow, 1600);
+
+      // Notification card: rotate example payments
+      const examples = [
+        ['Northwind Studio', '₦250,000', 'Tolu A.', 'Brand identity, milestone 2', 'RUSD over Fiber'],
+        ['Harbor Labs', '₦480,000', 'Chidi O.', 'Mobile app sprint 4', 'BTC over Lightning → RUSD'],
+        ['Kestrel Media', '₦95,000', 'Amaka E.', 'Product launch copy', 'CKB over Fiber'],
+      ];
+      const card = document.getElementById('notify-card');
+      const body = document.getElementById('notify-body');
+      let n = 0;
+      setInterval(() => {
+        n = (n + 1) % examples.length;
+        const [company, amt, who, job, rail] = examples[n];
+        body.innerHTML = `<strong>${company}</strong> paid <strong>${amt}</strong> to ${who} for “${job}” in ${rail}.`;
+        card.classList.remove('is-pop');
+        void card.offsetWidth;
+        card.classList.add('is-pop');
+      }, 4200);
+    </script>
+  </body>
+</html>

@@ -386,6 +386,21 @@ describe('Adversarial Security Suite (Auth, Nonce Replay, IDOR, Privilege Escala
     expect(pubOrder.json().merchant.walletAddress).toBeUndefined();
   });
 
+  it('scopes GET /api/payer/orders to the signed-in payer and validates paging', async () => {
+    const unauth = await app.inject({ method: 'GET', url: '/api/payer/orders' });
+    expect(unauth.statusCode).toBe(401);
+
+    const payer = await signedWalletLogin(app, EthersWallet.createRandom());
+    const headers = { authorization: `Bearer ${payer.token}` };
+
+    const res = await app.inject({ method: 'GET', url: '/api/payer/orders?limit=10', headers });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ orders: [], limit: 10, offset: 0 });
+
+    const bad = await app.inject({ method: 'GET', url: '/api/payer/orders?limit=0', headers });
+    expect(bad.statusCode).toBe(400);
+  }, 30_000);
+
   it('blocks unauthenticated POST /api/assets, javascript: redirect URLs, and untrusted CORS origins', async () => {
     const aliceWallet = EthersWallet.createRandom();
     const alice = await signedWalletLogin(app, aliceWallet, { shopName: `URL Check ${Date.now()}` });

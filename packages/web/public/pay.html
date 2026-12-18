@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pay — FiberPay</title>
+    <link rel="icon" href="/assets/brand/mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/css/tokens.css" />
+    <link rel="stylesheet" href="/css/base.css" />
+    <link rel="stylesheet" href="/css/dashboard.css" />
+    <link rel="stylesheet" href="/css/pay.css" />
+  </head>
+  <body class="pay">
+    <header class="pay-top">
+      <a href="/" class="brand" aria-label="FiberPay home">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="9" fill="#1e4fd6" />
+          <path d="M9.5 15 15 9.5M9.5 22.5 22.5 9.5M17 22.5l5.5-5.5" stroke="#fff" stroke-width="3" stroke-linecap="round" />
+        </svg>
+        FiberPay
+      </a>
+      <span class="tag"><span class="dot"></span>Secure checkout · Nervos Fiber</span>
+    </header>
+
+    <main class="pay-main">
+      <!-- Loading -->
+      <section class="pay-card" id="st-loading">
+        <div class="pay-skel"><span class="skeleton" style="width: 40%"></span><span class="skeleton" style="width: 70%; height: 2em"></span><span class="skeleton" style="width: 55%"></span></div>
+      </section>
+
+      <!-- Error -->
+      <section class="pay-card pay-center" id="st-error" hidden>
+        <div class="empty-art"><svg width="26" height="26" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M10 6.5v4.5M10 13.6v.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg></div>
+        <h1 class="pay-h" id="err-title">This link doesn't exist</h1>
+        <p class="muted" id="err-body">Check the link with the person who sent it.</p>
+        <a class="btn btn-primary btn-sm" href="/" style="margin-top: 12px">Go to FiberPay</a>
+      </section>
+
+      <!-- Step 1: payment link -->
+      <section class="pay-card" id="st-link" hidden>
+        <div class="payee-head">
+          <span class="payee-av" id="l-initial">·</span>
+          <div><small>You're paying</small><strong id="l-payee">—</strong><span class="muted" id="l-cat"></span></div>
+        </div>
+        <h1 class="pay-h" id="l-title">—</h1>
+        <p class="pay-desc" id="l-desc" hidden></p>
+
+        <form id="link-pay-form" novalidate>
+          <div class="pay-amount" id="l-fixed" hidden>
+            <span class="muted">Amount</span>
+            <strong id="l-amount">₦0</strong>
+            <small class="muted" id="l-asset"></small>
+          </div>
+          <label class="field" id="l-open" hidden>
+            <span>Amount to pay</span>
+            <span class="money"><span>₦</span><input id="l-amount-input" inputmode="decimal" placeholder="0" autocomplete="off" /></span>
+            <small class="field-error" id="l-amount-error" hidden>Enter an amount above ₦0.</small>
+          </label>
+
+          <div class="field" style="margin-top: 18px">
+            <span>Pay with</span>
+            <div class="segmented" data-segmented="rail">
+              <span class="segmented-thumb"></span>
+              <button type="button" data-value="FIBER" aria-pressed="true">Nervos Fiber</button>
+              <button type="button" data-value="LIGHTNING" aria-pressed="false">Bitcoin Lightning</button>
+            </div>
+            <small id="l-rail-hint">0% fee. Pay the invoice from any Fiber wallet or node.</small>
+          </div>
+
+          <div class="form-alert" id="l-alert" hidden style="margin-top: 16px"></div>
+          <button class="btn btn-primary btn-lg pay-cta" type="submit" id="l-submit"><span>Continue to payment</span></button>
+          <p class="pay-who" id="l-who"></p>
+        </form>
+      </section>
+
+      <!-- Step 2: invoice -->
+      <section class="pay-card pay-invoice" id="st-order" hidden>
+        <div class="inv-head">
+          <div>
+            <small class="muted" id="o-payee">—</small>
+            <div class="inv-amount" id="o-amount">₦0</div>
+            <small class="muted" id="o-asset"></small>
+          </div>
+          <span class="badge badge-info" id="o-status"><span>waiting for payment</span></span>
+        </div>
+
+        <div class="inv-body">
+          <div class="qr-frame inv-qr"><img id="o-qr" alt="Payment invoice QR code" /><div class="qr-scan" aria-hidden="true"></div></div>
+          <div class="inv-side">
+            <ol class="inv-steps">
+              <li><strong id="o-step1">Open your Fiber wallet</strong><span id="o-step1-sub">Scan the QR code, or copy the invoice below.</span></li>
+              <li><strong>Approve the payment</strong><span id="o-step2-sub">The amount is already in the invoice.</span></li>
+              <li><strong>Stay on this page</strong><span>It updates by itself the moment the payment settles.</span></li>
+            </ol>
+            <div class="expiry"><span class="spinner-sm" aria-hidden="true"></span><span id="o-expiry">Expires in —</span></div>
+          </div>
+        </div>
+
+        <div class="copy-row"><code id="o-invoice">—</code><button class="btn btn-sm btn-primary" type="button" id="o-copy">Copy invoice</button></div>
+        <div class="inv-foot">
+          <button class="btn btn-ghost btn-sm" type="button" id="o-verify"><span>I've paid — check now</span></button>
+          <button class="btn btn-ghost btn-sm" type="button" id="o-test-pay" hidden><span>Pay with test wallet</span></button>
+          <span class="muted" id="o-feedback" role="status"></span>
+        </div>
+      </section>
+
+      <!-- Step 3: paid -->
+      <section class="pay-card pay-center" id="st-paid" hidden>
+        <span class="done-check big"><svg width="34" height="34" viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg></span>
+        <h1 class="pay-h">Payment complete</h1>
+        <p class="muted" id="p-sub">—</p>
+        <dl class="receipt" id="p-receipt"></dl>
+        <div class="link-actions" id="p-actions"></div>
+      </section>
+
+      <!-- Expired / cancelled -->
+      <section class="pay-card pay-center" id="st-closed" hidden>
+        <div class="empty-art"><svg width="26" height="26" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M10 6v4l2.5 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg></div>
+        <h1 class="pay-h" id="c-title">This invoice expired</h1>
+        <p class="muted" id="c-body">No money moved. Start a new payment to get a fresh invoice.</p>
+        <a class="btn btn-primary btn-sm" id="c-again" href="/" style="margin-top: 12px">Start again</a>
+      </section>
+
+      <p class="pay-foot muted">Non-custodial: FiberPay never holds your keys. <a href="/">What is FiberPay?</a></p>
+    </main>
+
+    <script type="module" src="/js/pay.js"></script>
+  </body>
+</html>

@@ -15,7 +15,7 @@ import {
   validateSafeRedirectUrl,
 } from '../serialize.js';
 import type { OrderSseEvent } from '../sse.js';
-import { requireMerchantOwner } from './auth.js';
+import { requireAuthSession, requireMerchantOwner } from './auth.js';
 
 const uuidParamsSchema = z.object({
   id: z.string().uuid('Expected valid order UUID'),
@@ -44,7 +44,37 @@ const listOrdersQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).optional(),
 });
 
+const payerOrdersQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
 export async function registerOrderRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
+  // Payments the signed-in user made as a payer (a company paying freelancers),
+  // each with the public profile of the payee it went to.
+  app.get('/api/payer/orders', async (request) => {
+    const auth = await requireAuthSession(ctx, request);
+    const query = payerOrdersQuerySchema.parse(request.query);
+    const orders = await ctx.orderService.listPayerOrders(auth.user.id, {
+      limit: query.limit,
+      offset: query.offset,
+    });
+    const merchantIds = [...new Set(orders.map((o) => o.merchantId))];
+    const merchants = await Promise.all(
+      merchantIds.map((id) => ctx.merchantService.getMerchant(id)),
+    );
+    const payees = new Map(
+      merchants
+        .filter((m): m is NonNullable<typeof m> => m !== null)
+        .map((m) => [m.id, sanitizePublicMerchant(m)]),
+    );
+    return {
+      orders: orders.map((order) => ({ ...order, payee: payees.get(order.merchantId) ?? null })),
+      limit: query.limit,
+      offset: query.offset,
+    };
+  });
+
   app.post('/api/orders', async (request, reply) => {
     const body = createOrderBodySchema.parse(request.body);
     const { auth } = await requireMerchantOwner(ctx, request, body.merchantId);

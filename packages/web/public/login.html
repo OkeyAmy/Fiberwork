@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Log in — FiberPay</title>
+    <link rel="icon" href="/assets/brand/mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/css/tokens.css" />
+    <link rel="stylesheet" href="/css/base.css" />
+    <link rel="stylesheet" href="/css/auth.css" />
+  </head>
+  <body class="auth">
+    <div class="auth-shell">
+      <section class="auth-panel">
+        <div class="auth-top">
+          <a href="/" class="brand" aria-label="FiberPay home">
+            <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+              <rect width="32" height="32" rx="9" fill="#1e4fd6" />
+              <path d="M9.5 15 15 9.5M9.5 22.5 22.5 9.5M17 22.5l5.5-5.5" stroke="#fff" stroke-width="3" stroke-linecap="round" />
+            </svg>
+            FiberPay
+          </a>
+          <span class="muted">New here? <a href="/signup">Get started</a></span>
+        </div>
+
+        <div class="auth-main">
+          <div class="panes" style="margin-top: 0">
+            <!-- Pick wallet -->
+            <div class="pane is-active" id="pane-wallet">
+              <span class="tag" data-reveal style="margin-bottom: var(--s-5)"><span class="dot"></span>Wallet sign-in</span>
+              <h1 class="display" data-split>Welcome <span class="hl">back</span></h1>
+              <p class="lead">Companies and freelancers sign in with the wallet they signed up with. You'll sign a one-time message — no password, no gas.</p>
+              <div class="wallets" id="wallets" style="margin-top: var(--s-8)"></div>
+            </div>
+
+            <!-- Verify -->
+            <div class="pane" id="pane-verify">
+              <h1 class="display">Signing you <span class="hl">in</span></h1>
+              <p class="lead" id="verify-lead">Approve each prompt in your wallet.</p>
+              <div class="progress-list" id="progress" style="margin-top: var(--s-8)">
+                <div class="progress-item"><span class="pi"></span>Connect wallet<small>accounts</small></div>
+                <div class="progress-item"><span class="pi"></span>Request one-time challenge<small>5 min nonce</small></div>
+                <div class="progress-item"><span class="pi"></span>Sign message in wallet<small>no gas</small></div>
+                <div class="progress-item"><span class="pi"></span>Verify signature &amp; open session<small>fp_sess</small></div>
+              </div>
+              <p class="feedback" id="feedback" role="alert"></p>
+              <div class="form-actions">
+                <button type="button" class="btn btn-ghost" id="back">← Choose another wallet</button>
+                <button type="button" class="btn btn-primary" id="retry" hidden>Try again</button>
+              </div>
+            </div>
+
+            <!-- Done -->
+            <div class="pane success" id="pane-done">
+              <div class="success-mark">
+                <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#1e4fd6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
+              </div>
+              <h2 class="display" id="done-title">You're in</h2>
+              <p id="done-sub">Taking you to your dashboard…</p>
+              <div class="redirect-bar"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="auth-foot">
+          <span>© FiberPay</span>
+          <span>Non-custodial · Built on Nervos Fiber</span>
+        </div>
+      </section>
+
+      <aside class="auth-visual media" aria-hidden="true">
+        <img src="https://images.unsplash.com/photo-1642929456654-f4540e3e2a85?w=1200&h=1600&fit=crop&q=80&auto=format" alt="" />
+        <span class="media-hint" style="top: 16px; bottom: auto">login-side</span>
+        <div class="overlay">
+          <div class="quote-card">
+            <p>Every payment checked against the invoice before it's credited, so both sides see the same proof.</p>
+            <span class="eyebrow">Strict verification · append-only ledger</span>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <script type="module">
+      import { initMotion } from '/js/motion.js';
+      import { mountWalletPicker, runSignIn, goToDashboard } from '/js/auth.js';
+      initMotion();
+
+      const panes = ['pane-wallet', 'pane-verify', 'pane-done'].map((id) => document.getElementById(id));
+      let current = 0;
+      const show = (i) => {
+        const back = i < current;
+        panes.forEach((p, idx) => {
+          p.classList.toggle('is-active', idx === i);
+          p.classList.toggle('is-back', idx === i && back);
+        });
+        current = i;
+      };
+
+      let chosen = null;
+      const retry = document.getElementById('retry');
+      const start = async () => {
+        retry.hidden = true;
+        show(1);
+        document.getElementById('verify-lead').textContent = `Approve each prompt in ${chosen.name}.`;
+        try {
+          const result = await runSignIn(chosen, {
+            progressEl: document.getElementById('progress'),
+            feedbackEl: document.getElementById('feedback'),
+          });
+          // A freelancer account has a payee profile; a company account doesn't.
+          const name = result.merchant?.businessName || result.merchants?.[0]?.businessName;
+          document.getElementById('done-title').textContent = name ? `Welcome back, ${name}` : 'Welcome back';
+          document.getElementById('done-sub').textContent = 'Taking you to your dashboard…';
+          setTimeout(() => show(2), 400);
+          goToDashboard();
+        } catch {
+          retry.hidden = false;
+        }
+      };
+      mountWalletPicker(document.getElementById('wallets'), (wallet) => {
+        chosen = wallet;
+        start();
+      });
+      retry.addEventListener('click', start);
+      document.getElementById('back').addEventListener('click', () => show(0));
+    </script>
+  </body>
+</html>

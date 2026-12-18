@@ -1,0 +1,11 @@
+{
+  "name": "@fiberpay/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "FiberPay web app: landing, wallet sign-up / login, and dashboard",
+  "scripts": {
+    "dev": "bun --watch server.mjs",
+    "start": "bun server.mjs"
+  }
+}

@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Get started — FiberPay</title>
+    <link rel="icon" href="/assets/brand/mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/css/tokens.css" />
+    <link rel="stylesheet" href="/css/base.css" />
+    <link rel="stylesheet" href="/css/auth.css" />
+  </head>
+  <body class="auth">
+    <div class="auth-shell">
+      <section class="auth-panel">
+        <div class="auth-top">
+          <a href="/" class="brand" aria-label="FiberPay home">
+            <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+              <rect width="32" height="32" rx="9" fill="#1e4fd6" />
+              <path d="M9.5 15 15 9.5M9.5 22.5 22.5 9.5M17 22.5l5.5-5.5" stroke="#fff" stroke-width="3" stroke-linecap="round" />
+            </svg>
+            FiberPay
+          </a>
+          <span class="muted">Have an account? <a href="/login">Log in</a></span>
+        </div>
+
+        <div class="auth-main">
+          <div class="stepper" id="stepper" aria-label="Sign-up progress">
+            <div class="stepper-item is-active"><span class="stepper-bar"></span><span class="eyebrow">01 · Account</span></div>
+            <div class="stepper-item"><span class="stepper-bar"></span><span class="eyebrow">02 · Wallet</span></div>
+            <div class="stepper-item"><span class="stepper-bar"></span><span class="eyebrow">03 · Verify</span></div>
+          </div>
+
+          <div class="panes">
+            <!-- Step 1: account type -->
+            <form class="pane is-active" id="pane-shop" novalidate>
+              <h1 class="display" data-split>Get <span class="hl">started</span></h1>
+              <p class="lead">Tell us how you'll use FiberPay. Your wallet is your login, so there's no password to set.</p>
+
+              <div class="role-cards" id="roles" role="radiogroup" aria-label="Account type" style="margin-top: var(--s-8)">
+                <button type="button" class="role-card" role="radio" aria-checked="true" data-role="company">
+                  <span class="role-ico">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16" /><path d="M16 9h3a1 1 0 0 1 1 1v11M3 21h18M8 7h4M8 11h4M8 15h4" /></svg>
+                  </span>
+                  <strong>I hire freelancers</strong>
+                  <small>Pay invoices and milestones in seconds.</small>
+                  <span class="role-check" aria-hidden="true"></span>
+                </button>
+                <button type="button" class="role-card" role="radio" aria-checked="false" data-role="freelancer">
+                  <span class="role-ico">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7" /></svg>
+                  </span>
+                  <strong>I'm a freelancer</strong>
+                  <small>Send payment links and cash out.</small>
+                  <span class="role-check" aria-hidden="true"></span>
+                </button>
+                <button type="button" class="role-card" role="radio" aria-checked="false" data-role="both">
+                  <span class="role-ico">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h11l-3-3M17 17H6l3 3" /></svg>
+                  </span>
+                  <strong>Both</strong>
+                  <small>Hire people and get paid, one wallet.</small>
+                  <span class="role-check" aria-hidden="true"></span>
+                </button>
+              </div>
+
+              <div class="role-detail is-open" id="detail-company">
+                <div>
+                  <p class="role-note">
+                    You'll pay the payment links your freelancers send you from any Fiber or Bitcoin Lightning wallet,
+                    and keep a record of every payment you've made.
+                  </p>
+                </div>
+              </div>
+
+              <div class="role-detail" id="detail-freelancer">
+                <div>
+                  <div class="form-stack" style="padding-top: var(--s-6)">
+                    <label class="field" id="field-shop">
+                      <span>Your name or business name</span>
+                      <input class="input" id="shop-name" name="shopName" maxlength="140" placeholder="e.g. Tolu Adebayo Design" autocomplete="organization" />
+                      <small>Clients see this on your invoices and payment links.</small>
+                    </label>
+                    <div class="field">
+                      <span>What do you do?</span>
+                      <div class="chips" id="category-chips" role="group" aria-label="Type of work"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary btn-lg">
+                  <span>Continue</span>
+                  <svg class="arrow" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4" /></svg>
+                </button>
+              </div>
+            </form>
+
+            <!-- Step 2: wallet -->
+            <div class="pane" id="pane-wallet">
+              <h1 class="display">Connect a <span class="hl">wallet</span></h1>
+              <p class="lead">Your wallet is your login. You'll sign one message to prove you own it — no gas, no transaction.</p>
+              <div class="wallets" id="wallets" style="margin-top: var(--s-8)"></div>
+              <div class="form-actions">
+                <button type="button" class="btn btn-ghost" data-back>← Back</button>
+              </div>
+            </div>
+
+            <!-- Step 3: verify -->
+            <div class="pane" id="pane-verify">
+              <h1 class="display">Verifying <span class="hl">ownership</span></h1>
+              <p class="lead" id="verify-lead">Approve each prompt in your wallet.</p>
+              <div class="progress-list" id="progress" style="margin-top: var(--s-8)">
+                <div class="progress-item"><span class="pi"></span>Connect wallet<small>eth_requestAccounts</small></div>
+                <div class="progress-item"><span class="pi"></span>Request one-time challenge<small>5 min nonce</small></div>
+                <div class="progress-item"><span class="pi"></span>Sign message in wallet<small>no gas</small></div>
+                <div class="progress-item"><span class="pi"></span>Verify &amp; create your account<small>session</small></div>
+              </div>
+              <p class="feedback" id="feedback" role="alert"></p>
+              <div class="form-actions">
+                <button type="button" class="btn btn-ghost" data-back>← Choose another wallet</button>
+                <button type="button" class="btn btn-primary" id="retry" hidden>Try again</button>
+              </div>
+            </div>
+
+            <!-- Done -->
+            <div class="pane success" id="pane-done">
+              <div class="success-mark">
+                <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#1e4fd6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
+              </div>
+              <h2 class="display" id="done-title">You're all set</h2>
+              <p id="done-sub">Taking you to your dashboard…</p>
+              <div class="redirect-bar"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="auth-foot">
+          <span>© FiberPay</span>
+          <span>Non-custodial · Built on Nervos Fiber</span>
+        </div>
+      </section>
+
+      <aside class="auth-visual media" aria-hidden="true">
+        <img src="https://images.unsplash.com/photo-1604933762021-54a5858c9832?w=1200&h=1600&fit=crop&q=80&auto=format" alt="" />
+        <span class="media-hint" style="top: 16px; bottom: auto">signup-side</span>
+        <div class="overlay">
+          <div class="quote-card">
+            <p>One link per job. Approve the work, pay in seconds, over Fiber or Lightning.</p>
+            <span class="eyebrow">Payment links · invoices · milestones</span>
+          </div>
+          <div class="mini-stats">
+            <div class="mini-stat" style="--i: 0"><strong>0%</strong><span>Fiber payment fee</span></div>
+            <div class="mini-stat" style="--i: 1"><strong>Live</strong><span>PAID status for both sides</span></div>
+            <div class="mini-stat" style="--i: 2"><strong>0 keys</strong><span>Held by FiberPay</span></div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <script type="module">
+      import { initMotion } from '/js/motion.js';
+      import { WORK_CATEGORIES } from '/js/api.js';
+      import { mountWalletPicker, runSignIn, goToDashboard } from '/js/auth.js';
+      initMotion();
+
+      const panes = ['pane-shop', 'pane-wallet', 'pane-verify', 'pane-done'].map((id) => document.getElementById(id));
+      const stepItems = [...document.querySelectorAll('#stepper .stepper-item')];
+      let current = 0;
+      const show = (i) => {
+        const back = i < current;
+        panes.forEach((p, idx) => {
+          p.classList.toggle('is-active', idx === i);
+          p.classList.toggle('is-back', idx === i && back);
+        });
+        stepItems.forEach((s, idx) => {
+          s.classList.toggle('is-done', idx < i);
+          s.classList.toggle('is-active', idx === i);
+        });
+        current = i;
+      };
+
+      // Account type: company (pays links, no payee profile), freelancer (payee profile + payment link),
+      // or both (payee profile too; the dashboard lets the wallet switch between paying and getting paid).
+      let role = 'company';
+      const getsPaid = () => role === 'freelancer' || role === 'both';
+      const roleCards = [...document.querySelectorAll('#roles .role-card')];
+      const details = { company: document.getElementById('detail-company'), freelancer: document.getElementById('detail-freelancer') };
+      const setRole = (next) => {
+        role = next;
+        roleCards.forEach((c) => c.setAttribute('aria-checked', String(c.dataset.role === role)));
+        details.company.classList.toggle('is-open', role === 'company');
+        details.freelancer.classList.toggle('is-open', getsPaid());
+        if (getsPaid()) setTimeout(() => shopInput.focus(), 250);
+      };
+      roleCards.forEach((c) => c.addEventListener('click', () => setRole(c.dataset.role)));
+
+      // Category chips
+      let category = WORK_CATEGORIES[0];
+      const chips = document.getElementById('category-chips');
+      chips.innerHTML = WORK_CATEGORIES.map(
+        (c, i) => `<button type="button" class="chip" aria-pressed="${i === 0}" data-v="${c}">${c}</button>`,
+      ).join('');
+      chips.addEventListener('click', (e) => {
+        const chip = e.target.closest('.chip');
+        if (!chip) return;
+        category = chip.dataset.v;
+        chips.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', String(c === chip)));
+      });
+
+      // Step 1
+      const shopInput = document.getElementById('shop-name');
+      const shopField = document.getElementById('field-shop');
+      document.getElementById('pane-shop').addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (getsPaid() && !shopInput.value.trim()) {
+          shopField.classList.remove('is-invalid');
+          void shopField.offsetWidth;
+          shopField.classList.add('is-invalid');
+          shopInput.focus();
+          return;
+        }
+        shopField.classList.remove('is-invalid');
+        show(1);
+      });
+      shopInput.addEventListener('input', () => shopField.classList.remove('is-invalid'));
+
+      // Step 2 → 3
+      let chosen = null;
+      const progressEl = document.getElementById('progress');
+      const feedbackEl = document.getElementById('feedback');
+      const retry = document.getElementById('retry');
+      const start = async () => {
+        retry.hidden = true;
+        show(2);
+        document.getElementById('verify-lead').textContent = `Approve each prompt in ${chosen.name}.`;
+        try {
+          const result = await runSignIn(chosen, {
+            progressEl,
+            feedbackEl,
+            // Freelancer and both get a payee profile (and its payment link); companies just get a session.
+            profile: getsPaid() ? { shopName: shopInput.value.trim(), category } : null,
+          });
+          // Which side of the dashboard opens first.
+          localStorage.setItem('fiberpay.web.mode', getsPaid() ? 'getpaid' : 'paying');
+          const name = result.merchant?.businessName || shopInput.value.trim();
+          let title = 'Welcome back';
+          let sub = 'This wallet already has an account. Taking you to your dashboard…';
+          if (result.isNewUser && getsPaid()) {
+            title = `${name} is ready to get paid`;
+            sub = 'Your payment link is ready. Taking you to your dashboard…';
+          } else if (result.isNewUser) {
+            title = "You're all set";
+            sub = 'Your company account is ready. Taking you to your dashboard…';
+          }
+          document.getElementById('done-title').textContent = title;
+          document.getElementById('done-sub').textContent = sub;
+          setTimeout(() => show(3), 400);
+          goToDashboard();
+        } catch {
+          retry.hidden = false;
+        }
+      };
+      mountWalletPicker(document.getElementById('wallets'), (wallet) => {
+        chosen = wallet;
+        start();
+      });
+      retry.addEventListener('click', start);
+      document.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', () => show(current - 1)));
+    </script>
+  </body>
+</html>
