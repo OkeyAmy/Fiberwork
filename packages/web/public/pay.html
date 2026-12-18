@@ -96,12 +96,14 @@
           </div>
         </div>
 
+        <div class="form-alert" id="o-anomaly" hidden style="margin-top: 14px"></div>
         <div class="copy-row"><code id="o-invoice">—</code><button class="btn btn-sm btn-primary" type="button" id="o-copy">Copy invoice</button></div>
         <div class="inv-foot">
           <button class="btn btn-ghost btn-sm" type="button" id="o-verify"><span>I've paid — check now</span></button>
           <button class="btn btn-ghost btn-sm" type="button" id="o-test-pay" hidden><span>Pay with test wallet</span></button>
           <span class="muted" id="o-feedback" role="status"></span>
         </div>
+        <div id="o-verification" hidden style="margin-top: 16px; border-top: 1px solid var(--border-subtle); padding-top: 12px; font-size: var(--text-xs)"></div>
       </section>
 
       <!-- Step 3: paid -->
@@ -110,6 +112,8 @@
         <h1 class="pay-h">Payment complete</h1>
         <p class="muted" id="p-sub">—</p>
         <dl class="receipt" id="p-receipt"></dl>
+        <div id="p-verification" hidden style="width: 100%; text-align: left; margin-top: 10px; font-size: var(--text-xs)"></div>
+        <p class="muted" id="p-redirect-note" hidden style="margin-top: 8px; font-size: var(--text-xs)"></p>
         <div class="link-actions" id="p-actions"></div>
       </section>
 

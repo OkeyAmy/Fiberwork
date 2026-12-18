@@ -1,16 +1,37 @@
 // Payment-link drawer: create (POST /api/payment-links) or edit (PATCH /api/payment-links/:slug).
 // After a create it shows the share URL and QR.
 
-import { api } from './api.js';
+import { api, fmtBpsPct, getRates } from './api.js';
 import { toast } from './motion.js';
 import { closeSheet, initSegmented, markInvalid, openSheet, placeAllThumbs, segValue, setSeg } from './sheet.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const SHEET = 'link-sheet';
 
-let ctx = { merchantId: '', onSaved: () => {} };
+let ctx = { merchantId: '', defaultAsset: '', onSaved: () => {} };
 let editing = null; // the link being edited, or null when creating
 let assetsLoaded = false;
+let ratesData = null;
+let lastEmbedHtml = '';
+
+function updateRailHint(rail) {
+  const spreadBps = ratesData?.fees?.lightningSpreadBps?.default ?? 40;
+  const fiberBps = ratesData?.fees?.fiberFeeBps ?? 0;
+  $('#rail-hint').textContent =
+    rail === 'LIGHTNING'
+      ? `Bitcoin Lightning: the company pays a BTC invoice, swapped at a ${fmtBpsPct(spreadBps, '0.4')} fee.`
+      : `Nervos Fiber: ${fmtBpsPct(fiberBps, '0')} fee, settles in seconds.`;
+}
+
+function isValidHttpUrl(raw) {
+  if (!raw) return true;
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:' || u.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
 
 /* ---- Amount formatting -------------------------------------------------- */
 const fmt = new Intl.NumberFormat('en-NG', { maximumFractionDigits: 2 });
@@ -41,7 +62,7 @@ export function openLinkCreator() {
   resetForm();
   openSheet(SHEET, { focus: '#link-title' });
   placeAllThumbs(sheet());
-  loadAssets();
+  loadAssets(true);
 }
 
 export function openLinkEditor(link) {
@@ -50,8 +71,10 @@ export function openLinkEditor(link) {
   $('#sheet-title').textContent = 'Edit payment link';
   $('#sheet-sub').textContent = 'Changes apply to the link you already shared.';
   $('#link-submit span').textContent = 'Save changes';
+  $('#f-slug').hidden = true;
   $('#link-title').value = link.title;
   $('#link-desc').value = link.description || '';
+  $('#link-success-url').value = link.successUrl || '';
   $('#title-count').textContent = `${link.title.length}/120`;
   $('#desc-count').textContent = `${(link.description || '').length}/280`;
   if (link.amountNgnKobo) {
@@ -61,9 +84,10 @@ export function openLinkEditor(link) {
     setSeg(sheet(), 'amountMode', 'open');
   }
   setSeg(sheet(), 'rail', link.defaultRail || 'FIBER');
+  updateRailHint(link.defaultRail || 'FIBER');
   openSheet(SHEET, { focus: '#link-title' });
   placeAllThumbs(sheet());
-  loadAssets().then(() => ($('#link-asset').value = link.assetSymbol));
+  loadAssets(true).then(() => ($('#link-asset').value = link.assetSymbol));
 }
 
 function resetForm() {
@@ -73,22 +97,26 @@ function resetForm() {
   $('#foot-form').hidden = false;
   $('#foot-done').hidden = true;
   $('#link-alert').hidden = true;
+  $('#f-slug').hidden = false;
+  $('#slug-preview').textContent = 'Leave blank to auto-generate, or pick a custom /s/… path.';
   $('#sheet-title').textContent = 'New payment link';
   $('#sheet-sub').textContent = 'A link and QR code a company can pay you from.';
   $('#link-submit span').textContent = 'Create link';
   markInvalid($('#f-title'), $('#title-error'), false);
   markInvalid($('#f-amount'), $('#amount-error'), false);
+  markInvalid($('#f-success-url'), $('#success-url-error'), false);
   $('#title-count').textContent = '0/120';
   $('#desc-count').textContent = '0/280';
   setSeg(sheet(), 'amountMode', 'fixed');
   setSeg(sheet(), 'rail', 'FIBER');
+  updateRailHint('FIBER');
   const submit = $('#link-submit');
   submit.disabled = false;
   submit.classList.remove('is-loading');
 }
 
-async function loadAssets() {
-  if (assetsLoaded) return;
+export async function loadAssets(force = false) {
+  if (assetsLoaded && !force) return;
   try {
     const { assets } = await api('/api/assets', { auth: false });
     const enabled = (assets || []).filter((a) => a.enabled);
@@ -97,7 +125,8 @@ async function loadAssets() {
     select.innerHTML = enabled
       .map((a) => `<option value="${a.symbol}">${a.symbol} · ${a.name.replace(/[<>&"]/g, '')}</option>`)
       .join('');
-    select.value = enabled.some((a) => a.symbol === 'RUSD') ? 'RUSD' : enabled[0].symbol;
+    const preferred = ctx.defaultAsset && enabled.some((a) => a.symbol === ctx.defaultAsset) ? ctx.defaultAsset : null;
+    select.value = preferred || (enabled.some((a) => a.symbol === 'RUSD') ? 'RUSD' : enabled[0].symbol);
     assetsLoaded = true;
   } catch {
     /* keep the RUSD default */
@@ -109,13 +138,17 @@ async function submit(e) {
   e.preventDefault();
   const title = $('#link-title').value.trim();
   const description = $('#link-desc').value.trim();
+  const slug = $('#link-slug').value.trim().toLowerCase();
+  const successUrl = $('#link-success-url').value.trim();
   const fixed = segValue(sheet(), 'amountMode') === 'fixed';
   const { normal, value } = parseAmount($('#link-amount').value);
 
   const badTitle = markInvalid($('#f-title'), $('#title-error'), !title);
   const badAmount = markInvalid($('#f-amount'), $('#amount-error'), fixed && !(value > 0));
+  const badUrl = markInvalid($('#f-success-url'), $('#success-url-error'), !isValidHttpUrl(successUrl));
   if (badTitle) return $('#link-title').focus();
   if (badAmount) return $('#link-amount').focus();
+  if (badUrl) return $('#link-success-url').focus();
 
   const btn = $('#link-submit');
   btn.disabled = true;
@@ -127,7 +160,11 @@ async function submit(e) {
     amountNgn: fixed ? normal : null,
     assetSymbol: $('#link-asset').value,
     defaultRail: segValue(sheet(), 'rail'),
+    successUrl: successUrl || null,
   };
+  if (!editing && slug) {
+    fields.slug = slug;
+  }
   try {
     if (editing) {
       const res = await api(`/api/payment-links/${encodeURIComponent(editing.slug)}`, { method: 'PATCH', body: fields });
@@ -163,6 +200,8 @@ function showDone(result, amount) {
   $('#done-url').textContent = result.shareUrl;
   $('#done-open').href = result.sharePath;
   $('#done-print').href = result.printQrPath;
+  lastEmbedHtml = result.embedHtml || '';
+  $('#done-embed').hidden = !lastEmbedHtml;
   const done = $('#link-done');
   done.style.animation = 'none';
   void done.offsetWidth;
@@ -181,11 +220,21 @@ export function initLinkForm(options) {
     $('#link-amount').tabIndex = fixed ? 0 : -1;
     if (!fixed) markInvalid($('#f-amount'), $('#amount-error'), false);
   });
+  getRates().then((r) => {
+    if (r) {
+      ratesData = r;
+      updateRailHint(segValue(root, 'rail') || 'FIBER');
+    }
+  });
   $('[data-segmented="rail"]', root).addEventListener('change', (e) => {
-    $('#rail-hint').textContent =
-      e.detail === 'LIGHTNING'
-        ? 'Bitcoin Lightning: the company pays a BTC invoice, swapped at a 0.4% fee.'
-        : 'Nervos Fiber: 0% fee, settles in seconds.';
+    updateRailHint(e.detail);
+  });
+  $('#link-slug').addEventListener('input', (e) => {
+    const clean = e.target.value.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-');
+    $('#slug-preview').textContent = clean ? `Preview: ${location.origin}/s/${clean}` : 'Leave blank to auto-generate, or pick a custom /s/… path.';
+  });
+  $('#link-success-url').addEventListener('input', (e) => {
+    if (isValidHttpUrl(e.target.value.trim())) markInvalid($('#f-success-url'), $('#success-url-error'), false);
   });
 
   const amount = $('#link-amount');
@@ -203,6 +252,7 @@ export function initLinkForm(options) {
     openLinkCreator();
   });
   $('#done-copy').addEventListener('click', () => copyText($('#done-url').textContent, 'Link copied'));
+  $('#done-embed').addEventListener('click', () => copyText(lastEmbedHtml, 'Embed HTML copied'));
 
   document.addEventListener('click', (e) => {
     if (e.target.closest('[data-action="new-link"]')) {

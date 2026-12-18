@@ -235,9 +235,11 @@
         show(2);
         document.getElementById('verify-lead').textContent = `Approve each prompt in ${chosen.name}.`;
         try {
+          const apiRole = role === 'company' ? 'CUSTOMER' : role === 'freelancer' ? 'MERCHANT' : 'BOTH';
           const result = await runSignIn(chosen, {
             progressEl,
             feedbackEl,
+            role: apiRole,
             // Freelancer and both get a payee profile (and its payment link); companies just get a session.
             profile: getsPaid() ? { shopName: shopInput.value.trim(), category } : null,
           });

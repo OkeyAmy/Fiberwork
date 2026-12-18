@@ -209,22 +209,22 @@
           </div>
           <div class="fees">
             <div class="fee" data-reveal>
-              <div class="fee-num"><span data-count="0" data-suffix="%">0%</span></div>
+              <div class="fee-num"><span id="fee-fiber" data-count="0" data-suffix="%">0%</span></div>
               <h3>Fiber payment fee</h3>
               <p>Paying a freelancer over Fiber costs nothing.</p>
             </div>
             <div class="fee" data-reveal style="--i: 1">
-              <div class="fee-num"><span data-count="0.4" data-decimals="1" data-suffix="%">0.4%</span></div>
+              <div class="fee-num"><span id="fee-ln" data-count="0.4" data-decimals="1" data-suffix="%">0.4%</span></div>
               <h3>Lightning swap spread</h3>
-              <p>Only when you pay in Bitcoin Lightning (0.3–0.5%).</p>
+              <p id="fee-ln-range">Only when you pay in Bitcoin Lightning (0.3–0.5%).</p>
             </div>
             <div class="fee" data-reveal style="--i: 2">
-              <div class="fee-num"><span data-count="1.5" data-decimals="1" data-suffix="%">1.5%</span></div>
+              <div class="fee-num"><span id="fee-stamp" data-count="1.5" data-decimals="1" data-suffix="%">1.5%</span></div>
               <h3>Stamp duty on bank payouts</h3>
-              <p>On freelancer bank withdrawals, under NRS Circular 2026/21.</p>
+              <p id="fee-nrs-ref">On freelancer bank withdrawals, under NRS Circular 2026/21.</p>
             </div>
             <div class="fee" data-reveal style="--i: 3">
-              <div class="fee-num"><span data-count="0" data-suffix="%">0%</span></div>
+              <div class="fee-num"><span id="fee-vat" data-count="0" data-suffix="%">0%</span></div>
               <h3>VAT</h3>
               <p>Shown on every withdrawal quote before you confirm.</p>
             </div>
@@ -348,6 +348,33 @@
         void card.offsetWidth;
         card.classList.add('is-pop');
       }, 4200);
+
+      // Hydrate live fees from /api/v1/rates
+      import('/js/api.js').then(({ getRates, fmtBpsPct }) =>
+        getRates().then((data) => {
+          if (!data?.fees) return;
+          const setFee = (id, bps) => {
+            const el = document.getElementById(id);
+            if (!el || bps == null) return;
+            const pct = Number(bps) / 100;
+            el.dataset.count = String(pct);
+            el.dataset.decimals = Number.isInteger(pct) ? '0' : '1';
+            el.textContent = fmtBpsPct(bps);
+          };
+          setFee('fee-fiber', data.fees.fiberFeeBps);
+          setFee('fee-ln', data.fees.lightningSpreadBps?.default);
+          setFee('fee-stamp', data.nrs?.stampDutyBps);
+          setFee('fee-vat', data.nrs?.vatBps);
+          const rangeEl = document.getElementById('fee-ln-range');
+          if (rangeEl && data.fees.lightningSpreadBps) {
+            rangeEl.textContent = `Only when you pay in Bitcoin Lightning (${fmtBpsPct(data.fees.lightningSpreadBps.min)}–${fmtBpsPct(data.fees.lightningSpreadBps.max)}).`;
+          }
+          const refEl = document.getElementById('fee-nrs-ref');
+          if (refEl && data.nrs?.circularRef) {
+            refEl.textContent = `On freelancer bank withdrawals, under ${data.nrs.circularRef}.`;
+          }
+        }),
+      );
     </script>
   </body>
 </html>

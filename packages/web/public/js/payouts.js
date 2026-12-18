@@ -1,7 +1,7 @@
 // Payouts: the withdraw drawer, the payout-details form in Settings,
 // and the "start getting paid" drawer that adds a payee profile to a wallet.
 
-import { api, WORK_CATEGORIES } from './api.js';
+import { api, fmtBpsPct, getRates, WORK_CATEGORIES } from './api.js';
 import { toast } from './motion.js';
 import { closeSheet, initSegmented, markInvalid, openSheet, placeAllThumbs, segValue, setSeg } from './sheet.js';
 import { shortAddr } from './wallet.js';
@@ -10,7 +10,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-let ctx = { merchant: null, user: null, balances: [], banks: [], onChanged: () => {} };
+let ctx = { merchant: null, user: null, balances: [], banks: [], rates: null, onChanged: () => {} };
 
 export function setPayoutContext(next) {
   ctx = { ...ctx, ...next };
@@ -104,10 +104,11 @@ function renderDest() {
   const box = $('#wd-dest');
   const m = ctx.merchant || {};
   if (dest === 'BANK') {
+    const stampLabel = fmtBpsPct(ctx.rates?.nrs?.stampDutyBps ?? 150, '1.5');
     box.innerHTML = m.bankCode && m.bankAccountNumber
       ? `<strong>${esc(bankName(m.bankCode))}</strong>${esc(m.bankAccountName || m.businessName)} · <span class="mono">••••${esc(m.bankAccountNumber.slice(-4))}</span>
          <div><button type="button" class="link-btn" data-goto-settings>Change bank details</button></div>`
-      : `<strong>No bank account yet</strong>Add your bank in Settings to withdraw in naira. 1.5% stamp duty applies.
+      : `<strong>No bank account yet</strong>Add your bank in Settings to withdraw in naira. ${esc(stampLabel)} stamp duty applies.
          <div><button type="button" class="link-btn" data-goto-settings>Add bank details</button></div>`;
   } else {
     const addr = m.walletAddress || ctx.user?.walletAddress;
@@ -139,10 +140,11 @@ async function fetchQuote() {
       body: { merchantId: ctx.merchant.id, destinationType: dest, assetSymbol: b.assetSymbol, amountAsset: base.toString() },
     });
     if (seq !== quoteSeq) return;
+    const stampLabel = fmtBpsPct(ctx.rates?.nrs?.stampDutyBps ?? 150, '1.5');
     q.innerHTML =
       dest === 'BANK'
         ? `<div><span>Converted</span><span>${esc(quote.formatted.grossNgn)}</span></div>
-           <div><span>Stamp duty (1.5%)</span><span>− ${esc(quote.formatted.stampDutyNgn)}</span></div>
+           <div><span>Stamp duty (${esc(stampLabel)})</span><span>− ${esc(quote.formatted.stampDutyNgn)}</span></div>
            <div><span>VAT</span><span>${esc(quote.formatted.vatNgn)}</span></div>
            <div class="total"><span>You receive</span><span>${esc(quote.formatted.netNgn)}</span></div>
            <span class="note">${esc(quote.providerName)} · ${esc(String(quote.executionMode).toLowerCase().replace('_', ' '))}${quote.executionMode !== 'LIVE' ? ': no real naira is sent' : ''}</span>`
@@ -295,6 +297,9 @@ async function submitNewProfile(e) {
 /* ---- Wiring ------------------------------------------------------------- */
 export function initPayouts(options) {
   ctx = { ...ctx, ...options };
+  getRates().then((r) => {
+    if (r) ctx.rates = r;
+  });
   const root = wdRoot();
   initSegmented(root);
   $('[data-segmented="dest"]', root).addEventListener('change', () => {

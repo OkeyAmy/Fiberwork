@@ -54,7 +54,7 @@ export async function registerWalletRoutes(app: FastifyInstance, ctx: AppContext
   app.get('/api/customer-wallet/status', async () => {
     // Devnet demo-wallet telemetry only. Outside devnet, FIBER_PAYER_RPC_URL may be an
     // operator treasury node and must not be exposed through this unauthenticated route.
-    if (ctx.config.ckbNetwork !== 'devnet') {
+    if (ctx.config.ckbNetwork !== 'devnet' || !ctx.config.enableDevnetCustomerWallet) {
       return { fiberPayer: null, lndCustomer: null };
     }
 
@@ -160,8 +160,8 @@ export async function registerWalletRoutes(app: FastifyInstance, ctx: AppContext
   });
 
   app.post('/api/customer-wallet/fiber/pay', async (request) => {
-    if (ctx.config.ckbNetwork !== 'devnet') {
-      throw new ForbiddenError('Devnet customer Fiber payer is only available on devnet');
+    if (ctx.config.ckbNetwork !== 'devnet' || !ctx.config.enableDevnetCustomerWallet) {
+      throw new ForbiddenError('Devnet customer Fiber payer is disabled on this deployment');
     }
     if (!ctx.fiberPayer) {
       throw new ValidationError(
@@ -232,8 +232,8 @@ export async function registerWalletRoutes(app: FastifyInstance, ctx: AppContext
   });
 
   app.post('/api/customer-wallet/lightning/pay', async (request) => {
-    if (ctx.config.ckbNetwork !== 'devnet') {
-      throw new ForbiddenError('Devnet customer Lightning payer is only available on devnet');
+    if (ctx.config.ckbNetwork !== 'devnet' || !ctx.config.enableDevnetCustomerWallet) {
+      throw new ForbiddenError('Devnet customer Lightning payer is disabled on this deployment');
     }
     if (!ctx.lndCustomer || !ctx.lndHub || !ctx.swapHub) {
       throw new ValidationError(

@@ -2,8 +2,8 @@
 //   "Paying freelancers" — every account: payments this wallet sent (GET /api/payer/orders).
 //   "Getting paid"       — any payee profile (merchant) the wallet owns: links, payments in, payouts.
 
-import { api, ApiError, session } from './api.js';
-import { copyText, initLinkForm, openLinkEditor, setLinkFormContext } from './link-form.js';
+import { api, ApiError, fmtBpsPct, getRates, session } from './api.js';
+import { copyText, initLinkForm, loadAssets as refreshLinkAssets, openLinkEditor, setLinkFormContext } from './link-form.js';
 import { countUp, initRipples, navigate, toast } from './motion.js';
 import { fillProfileForm, fromBaseUnits, initPayouts, loadBanks, setPayoutContext } from './payouts.js';
 import { closeSheet, markInvalid, openSheet } from './sheet.js';
@@ -13,16 +13,27 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 const MODE_KEY = 'fiberpay.web.mode';
+const PREF_ASSET_KEY = (merchantId) => `fiberpay.web.asset.${merchantId}`;
+const PAGE_SIZE = 25;
+
 const state = {
   user: null,
   merchants: [],
   merchant: null,
   mode: 'paying',
   orders: [],
+  ordersHasMore: false,
   payerOrders: [],
+  payerOrdersHasMore: false,
   links: [],
+  linksHasMore: false,
   withdrawals: [],
+  withdrawalsHasMore: false,
+  ledger: [],
+  ledgerHasMore: false,
   balances: [],
+  assets: [],
+  rates: null,
   newLinkId: null,
 };
 
@@ -205,16 +216,21 @@ async function switchWorkspace(mode, merchantId) {
 }
 
 /* ---- Rendering ---------------------------------------------------------- */
-function orderRow(o) {
+function orderRow(o, { showActions = false } = {}) {
   const ref = o.externalOrderRef || o.id.slice(0, 8);
   const who = state.mode === 'paying' && o.payee ? o.payee.businessName : null;
-  const search = `${ref} ${who || ''} ${o.status} ${o.rail}`.toLowerCase();
+  const search = `${ref} ${who || ''} ${o.status} ${o.rail} ${o.assetSymbol || ''}`.toLowerCase();
+  const canCancel = showActions && state.mode === 'getpaid' && o.status === 'PENDING';
+  const actionCell = showActions
+    ? `<td class="col-actions">${canCancel ? `<button type="button" class="btn btn-ghost btn-sm" data-order-cancel="${esc(o.id)}">Cancel</button>` : ''}</td>`
+    : '';
   return `<tr data-search="${esc(search)}">
-    <td>${who ? `<div class="payee"><span class="switcher-ico">${esc(initial(who))}</span><span>${esc(who)}<small class="mono">${esc(ref)}</small></span></div>` : `<span class="mono">${esc(ref)}</span>`}</td>
+    <td>${who ? `<div class="payee"><span class="switcher-ico">${esc(initial(who))}</span><span>${esc(who)}<small class="mono">${esc(ref)}</small></span></div>` : `<span class="mono">${esc(ref)}</span> <small class="muted">${esc(o.assetSymbol || '')}</small>`}</td>
     <td>${fmtNaira(koboToNaira(o.amountNgnKobo))}</td>
     <td>${esc(o.rail === 'LIGHTNING' ? 'Lightning' : 'Fiber')}</td>
     <td>${badge(o.status)}</td>
     <td class="hide-sm">${fmtDate(o.settledAt || o.createdAt)}</td>
+    ${actionCell}
   </tr>`;
 }
 
@@ -306,9 +322,56 @@ function renderAccount() {
     .map(([k, v]) => `<div class="kv"><dt>${esc(k)}</dt><dd class="${MONO.has(k) ? 'mono' : ''}">${esc(v)}</dd></div>`)
     .join('');
 
-  setLinkFormContext({ merchantId: getpaid ? merchant.id : '' });
+  const prefAsset = getpaid ? localStorage.getItem(PREF_ASSET_KEY(merchant.id)) || '' : '';
+  setLinkFormContext({ merchantId: getpaid ? merchant.id : '', defaultAsset: prefAsset });
   setPayoutContext({ merchant: getpaid ? merchant : null, user });
-  if (getpaid) fillProfileForm();
+  if (getpaid) {
+    fillProfileForm();
+    renderDevPanel();
+    renderAssetsSettings();
+  }
+}
+
+function renderDevPanel() {
+  const m = state.merchant;
+  if (!m) return;
+  $('#dev-merchant-id').textContent = m.id;
+  $('#dev-key-status').textContent = m.storeKeyPrefix ? `Active (${m.storeKeyPrefix}…)` : 'Not issued yet';
+  $('#dev-issue-key span').textContent = m.storeKeyPrefix ? 'Rotate Store API key' : 'Generate Store API key';
+}
+
+function renderAssetsSettings() {
+  const m = state.merchant;
+  if (!m) return;
+  const enabled = state.assets.filter((a) => a.enabled);
+  const sel = $('#pref-asset');
+  if (sel) {
+    sel.innerHTML = enabled
+      .map((a) => `<option value="${esc(a.symbol)}">${esc(a.symbol)} · ${esc(a.name)}</option>`)
+      .join('');
+    const saved = localStorage.getItem(PREF_ASSET_KEY(m.id));
+    sel.value = saved && enabled.some((a) => a.symbol === saved) ? saved : enabled.some((a) => a.symbol === 'RUSD') ? 'RUSD' : enabled[0]?.symbol || '';
+  }
+  const cat = $('#assets-catalog');
+  if (cat) {
+    const rateMap = state.rates?.rates || {};
+    cat.innerHTML = state.assets.length
+      ? `<table class="data"><thead><tr><th>Symbol</th><th>Name</th><th>Decimals</th><th>NGN rate</th><th>Status</th></tr></thead><tbody>${state.assets
+          .map((a) => {
+            const r = rateMap[a.symbol] ?? rateMap[`${a.symbol}_NGN`];
+            return `<tr><td class="mono"><strong>${esc(a.symbol)}</strong></td><td>${esc(a.name)}</td><td class="mono">${esc(a.decimals)}</td><td class="mono">${r ? `₦${ngn.format(Number(r))}` : '—'}</td><td>${badge(a.enabled ? 'PAID' : 'FAILED', a.enabled ? 'enabled' : 'disabled')}</td></tr>`;
+          })
+          .join('')}</tbody></table>`
+      : '';
+  }
+  const filter = $('#ledger-asset-filter');
+  if (filter) {
+    const prev = filter.value;
+    filter.innerHTML =
+      '<option value="">All assets</option>' +
+      state.assets.map((a) => `<option value="${esc(a.symbol)}">${esc(a.symbol)}</option>`).join('');
+    filter.value = prev;
+  }
 }
 
 function setKpi(n, value, { money = false, note, label } = {}) {
@@ -365,7 +428,8 @@ function renderGetPaid() {
     action: { id: 'new-link', label: 'Create payment link' },
   };
   renderRecent(paymentsEmpty);
-  renderTable($('#payments-body'), $('#payments-empty'), orders.map(orderRow), paymentsEmpty);
+  renderTable($('#payments-body'), $('#payments-empty'), orders.map((o) => orderRow(o, { showActions: true })), paymentsEmpty);
+  $('#payments-more-wrap').hidden = !state.ordersHasMore;
 
   renderTable(
     $('#links-body'),
@@ -374,6 +438,7 @@ function renderGetPaid() {
       (l) => `<tr data-slug="${esc(l.slug)}"${l.id === state.newLinkId ? ' class="is-new"' : ''}>
         <td>${esc(l.title)}</td>
         <td>${l.amountNgnKobo ? fmtNaira(koboToNaira(l.amountNgnKobo)) : 'Any amount'}</td>
+        <td class="mono">${esc(l.assetSymbol || 'RUSD')}</td>
         <td>${esc(l.defaultRail === 'LIGHTNING' ? 'Lightning' : 'Fiber')}</td>
         <td><button type="button" class="switch" role="switch" aria-checked="${l.active}" data-link-toggle aria-label="${l.active ? 'Turn off' : 'Turn on'} ${esc(l.title)}"></button></td>
         <td class="hide-sm"><a class="mono" href="${esc(l.sharePath || `/s/${l.slug}`)}" target="_blank" rel="noopener">/s/${esc(l.slug)}</a></td>
@@ -390,6 +455,7 @@ function renderGetPaid() {
       action: { id: 'new-link', label: 'Create payment link' },
     },
   );
+  $('#links-more-wrap').hidden = !state.linksHasMore;
 
   $('#balance-grid').innerHTML = balances
     .map(
@@ -402,6 +468,7 @@ function renderGetPaid() {
     .join('');
   setPayoutContext({ balances });
 
+  const stampLabel = fmtBpsPct(state.rates?.nrs?.stampDutyBps ?? 150, '1.5');
   renderTable(
     $('#payouts-body'),
     $('#payouts-empty'),
@@ -417,10 +484,41 @@ function renderGetPaid() {
     {
       icon: 'i-out',
       title: 'No payouts yet',
-      body: 'Withdraw your balance to a CKB wallet, or to a Nigerian bank account (1.5% stamp duty).',
+      body: `Withdraw your balance to a CKB wallet, or to a Nigerian bank account (${stampLabel} stamp duty).`,
       action: { id: 'withdraw', label: 'Withdraw' },
     },
   );
+  $('#payouts-more-wrap').hidden = !state.withdrawalsHasMore;
+  renderLedger();
+}
+
+function renderLedger() {
+  const { ledger, balances } = state;
+  const decOf = (sym) => balances.find((b) => b.assetSymbol === sym)?.decimals ?? state.assets.find((a) => a.symbol === sym)?.decimals ?? 8;
+  renderTable(
+    $('#ledger-body'),
+    $('#ledger-empty'),
+    ledger.map((e) => {
+      const dec = decOf(e.assetSymbol);
+      const ref = e.orderId ? `order:${e.orderId.slice(0, 8)}` : e.withdrawalId ? `wd:${e.withdrawalId.slice(0, 8)}` : e.paymentHash ? `${e.paymentHash.slice(0, 10)}…` : '—';
+      const amt = fromBaseUnits(e.amountAsset ?? e.amount ?? 0, dec);
+      const fee = e.swapFee && BigInt(e.swapFee) > 0n ? `${fromBaseUnits(e.swapFee, dec)} ${e.assetSymbol}` : '—';
+      return `<tr>
+        <td>${badge(e.type === 'CREDIT' ? 'PAID' : 'PROCESSING', String(e.type || '').toLowerCase())}</td>
+        <td class="mono">${esc(e.assetSymbol)}</td>
+        <td class="mono">${e.type === 'WITHDRAWAL' ? '−' : '+'}${esc(amt)}</td>
+        <td class="hide-sm mono">${esc(fee)}</td>
+        <td class="hide-sm mono">${esc(ref)}</td>
+        <td class="hide-sm">${fmtDate(e.createdAt)}</td>
+      </tr>`;
+    }),
+    {
+      icon: 'i-pay',
+      title: 'No ledger entries yet',
+      body: 'Every settled payment credit and withdrawal debit is recorded here.',
+    },
+  );
+  $('#ledger-more-wrap').hidden = !state.ledgerHasMore;
 }
 
 function renderPaying() {
@@ -450,7 +548,8 @@ function renderPaying() {
     action: { id: 'pay', label: 'Pay a freelancer' },
   };
   renderRecent(paymentsEmpty);
-  renderTable($('#payments-body'), $('#payments-empty'), orders.map(orderRow), paymentsEmpty);
+  renderTable($('#payments-body'), $('#payments-empty'), orders.map((o) => orderRow(o, { showActions: true })), paymentsEmpty);
+  $('#payments-more-wrap').hidden = !state.payerOrdersHasMore;
 
   renderTable(
     $('#freelancers-body'),
@@ -525,6 +624,17 @@ async function loadHealth() {
   $('#net-network').textContent = data.modes?.network || '—';
   $('#net-offramp').textContent = (data.modes?.offRampMode || '—').toLowerCase();
   $('#net-tip').textContent = c.ckb?.tipBlock ? ngn.format(Number(c.ckb.tipBlock)) : '—';
+  try {
+    const fRes = await fetch('/api/fiber/status', { headers: { accept: 'application/json' } });
+    if (fRes.ok) {
+      const fData = await fRes.json();
+      const chCount = fData?.fiberHub?.channels?.length;
+      const peers = fData?.fiberHub?.peersCount;
+      $('#net-fiber-ch').textContent = chCount != null ? `${chCount} (${peers ?? 0} peers)` : '—';
+    }
+  } catch {
+    $('#net-fiber-ch').textContent = '—';
+  }
 
   const sandbox = data.modes?.network !== 'mainnet' || data.modes?.offRampMode === 'SIMULATED';
   $('#sandbox-banner').hidden = !sandbox;
@@ -534,16 +644,56 @@ async function loadHealth() {
 }
 
 /* ---- Data --------------------------------------------------------------- */
+async function loadCatalog() {
+  const [assetsRes, ratesRes] = await Promise.all([
+    api('/api/assets', { auth: false }).catch(() => ({ assets: [] })),
+    getRates().catch(() => null),
+  ]);
+  state.assets = assetsRes?.assets || [];
+  state.rates = ratesRes;
+}
+
+async function loadLedgerPage({ append = false } = {}) {
+  if (!state.merchant) return;
+  const id = encodeURIComponent(state.merchant.id);
+  const asset = $('#ledger-asset-filter')?.value || '';
+  const type = $('#ledger-type-filter')?.value || '';
+  const offset = append ? state.ledger.length : 0;
+  const qs = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
+  if (asset) qs.set('assetSymbol', asset);
+  if (type) qs.set('type', type);
+  const res = await api(`/api/merchants/${id}/ledger?${qs}`).catch(() => ({ entries: [] }));
+  const entries = res.entries || [];
+  state.ledger = append ? [...state.ledger, ...entries] : entries;
+  state.ledgerHasMore = entries.length === PAGE_SIZE;
+  renderLedger();
+}
+
 async function loadAccount() {
-  const me = await api('/api/auth/me');
+  const [me] = await Promise.all([api('/api/auth/me'), loadCatalog()]);
   state.user = me.user;
   state.merchants = me.merchants || [];
   const stored = localStorage.getItem(MODE_KEY);
   state.merchant =
     state.merchants.find((m) => m.id === (state.merchant?.id || session.merchantId)) || state.merchants[0] || null;
-  state.mode = state.merchant && stored !== 'paying' ? 'getpaid' : 'paying';
+  // F8: default workspace respects user role when no explicit override was stored
+  const role = me.user?.role;
+  if (stored === 'paying' || (stored === 'getpaid' && state.merchant)) {
+    state.mode = stored;
+  } else if (role === 'CUSTOMER') {
+    state.mode = 'paying';
+  } else if (role === 'MERCHANT' && state.merchant) {
+    state.mode = 'getpaid';
+  } else {
+    state.mode = state.merchant ? 'getpaid' : 'paying';
+  }
   if (state.merchant) session.merchantId = state.merchant.id;
   renderAccount();
+  // F12: instant first paint from /api/auth/me recentCustomerOrders in Paying mode
+  if (state.mode === 'paying' && Array.isArray(me.recentCustomerOrders) && me.recentCustomerOrders.length && !state.payerOrders.length) {
+    state.payerOrders = me.recentCustomerOrders;
+    renderPaying();
+  }
 }
 
 async function loadWorkspace() {
@@ -551,18 +701,23 @@ async function loadWorkspace() {
     const id = encodeURIComponent(state.merchant.id);
     const [bal, ord, lnk, wd] = await Promise.allSettled([
       api(`/api/merchants/${id}/balance`),
-      api(`/api/orders?merchantId=${id}&limit=100`),
-      api(`/api/payment-links?merchantId=${id}`),
-      api(`/api/withdrawals?merchantId=${id}`),
+      api(`/api/orders?merchantId=${id}&limit=${PAGE_SIZE}&offset=0`),
+      api(`/api/payment-links?merchantId=${id}&limit=${PAGE_SIZE}&offset=0`),
+      api(`/api/withdrawals?merchantId=${id}&limit=${PAGE_SIZE}&offset=0`),
     ]);
     state.balances = bal.value?.balances || [];
     state.orders = ord.value?.orders || [];
+    state.ordersHasMore = state.orders.length === PAGE_SIZE;
     state.links = lnk.value?.paymentLinks || [];
+    state.linksHasMore = state.links.length === PAGE_SIZE;
     state.withdrawals = wd.value?.withdrawals || [];
+    state.withdrawalsHasMore = state.withdrawals.length === PAGE_SIZE;
     renderGetPaid();
+    await loadLedgerPage({ append: false });
   } else {
-    const res = await api('/api/payer/orders?limit=200').catch(() => ({ orders: [] }));
+    const res = await api(`/api/payer/orders?limit=${PAGE_SIZE}&offset=0`).catch(() => ({ orders: [] }));
     state.payerOrders = res.orders || [];
+    state.payerOrdersHasMore = state.payerOrders.length === PAGE_SIZE;
     renderPaying();
   }
 }
@@ -704,6 +859,168 @@ function boot() {
   });
 
   $('#links-body').addEventListener('click', onLinkTableClick);
+
+  // F6: cancel PENDING merchant order
+  $('#payments-body').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-order-cancel]');
+    if (!btn) return;
+    const orderId = btn.dataset.orderCancel;
+    if (!confirm('Cancel this pending payment invoice?')) return;
+    btn.disabled = true;
+    btn.classList.add('is-loading');
+    try {
+      await api(`/api/orders/${encodeURIComponent(orderId)}/cancel`, { method: 'POST' });
+      toast('Payment cancelled');
+      await loadWorkspace();
+    } catch (err) {
+      toast(err.message || 'Could not cancel payment', { tone: 'error' });
+      btn.disabled = false;
+      btn.classList.remove('is-loading');
+    }
+  });
+
+  // F13: pagination load-more handlers
+  $('#payments-more').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      if (state.mode === 'getpaid' && state.merchant) {
+        const res = await api(`/api/orders?merchantId=${encodeURIComponent(state.merchant.id)}&limit=${PAGE_SIZE}&offset=${state.orders.length}`);
+        const next = res.orders || [];
+        state.orders = [...state.orders, ...next];
+        state.ordersHasMore = next.length === PAGE_SIZE;
+        renderGetPaid();
+      } else {
+        const res = await api(`/api/payer/orders?limit=${PAGE_SIZE}&offset=${state.payerOrders.length}`);
+        const next = res.orders || [];
+        state.payerOrders = [...state.payerOrders, ...next];
+        state.payerOrdersHasMore = next.length === PAGE_SIZE;
+        renderPaying();
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $('#links-more').addEventListener('click', async (e) => {
+    if (!state.merchant) return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const res = await api(`/api/payment-links?merchantId=${encodeURIComponent(state.merchant.id)}&limit=${PAGE_SIZE}&offset=${state.links.length}`);
+      const next = res.paymentLinks || [];
+      state.links = [...state.links, ...next];
+      state.linksHasMore = next.length === PAGE_SIZE;
+      renderGetPaid();
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $('#payouts-more').addEventListener('click', async (e) => {
+    if (!state.merchant) return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const res = await api(`/api/withdrawals?merchantId=${encodeURIComponent(state.merchant.id)}&limit=${PAGE_SIZE}&offset=${state.withdrawals.length}`);
+      const next = res.withdrawals || [];
+      state.withdrawals = [...state.withdrawals, ...next];
+      state.withdrawalsHasMore = next.length === PAGE_SIZE;
+      renderGetPaid();
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $('#ledger-more').addEventListener('click', () => loadLedgerPage({ append: true }));
+  $('#ledger-asset-filter').addEventListener('change', () => loadLedgerPage({ append: false }));
+  $('#ledger-type-filter').addEventListener('change', () => loadLedgerPage({ append: false }));
+
+  // Assets: preferred receive asset + admin UDT registration
+  $('#pref-asset').addEventListener('change', (e) => {
+    if (!state.merchant) return;
+    const sym = e.target.value;
+    localStorage.setItem(PREF_ASSET_KEY(state.merchant.id), sym);
+    setLinkFormContext({ defaultAsset: sym });
+    toast(`Default receive asset set to ${sym}`);
+  });
+  $('#asset-create-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const alertEl = $('#asset-create-alert');
+    alertEl.hidden = true;
+    const adminKey = $('#ac-admin-key').value.trim();
+    const symbol = $('#ac-symbol').value.trim().toUpperCase();
+    const name = $('#ac-name').value.trim();
+    const decimals = Number($('#ac-decimals').value);
+    const codeHash = $('#ac-code-hash').value.trim();
+    const hashType = $('#ac-hash-type').value;
+    const args = $('#ac-args').value.trim();
+    if (!adminKey || !symbol || !name) {
+      alertEl.textContent = 'Admin API key, symbol, and name are required.';
+      alertEl.hidden = false;
+      return;
+    }
+    const body = { symbol, name, decimals, enabled: true };
+    if (symbol !== 'CKB') {
+      if (!codeHash || !args) {
+        alertEl.textContent = 'UDT assets require TypeScript code_hash and args.';
+        alertEl.hidden = false;
+        return;
+      }
+      body.typeScript = { code_hash: codeHash, hash_type: hashType, args };
+    }
+    const btn = $('#ac-submit');
+    btn.disabled = true;
+    btn.classList.add('is-loading');
+    try {
+      await api('/api/assets', {
+        method: 'POST',
+        auth: false,
+        headers: { authorization: `Bearer ${adminKey}` },
+        body,
+      });
+      toast(`Asset ${symbol} registered`);
+      $('#asset-create-form').reset();
+      await loadCatalog();
+      renderAssetsSettings();
+      refreshLinkAssets(true);
+    } catch (err) {
+      alertEl.textContent = err.message || 'Could not register asset';
+      alertEl.hidden = false;
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove('is-loading');
+    }
+  });
+
+  // F2: Developers / Store API key panel
+  $('#dev-copy-mid').addEventListener('click', () => {
+    if (state.merchant) copyText(state.merchant.id, 'Merchant ID copied');
+  });
+  $('#dev-issue-key').addEventListener('click', async (e) => {
+    if (!state.merchant) return;
+    if (state.merchant.storeKeyPrefix && !confirm('Rotate Store API key? The previous key will stop working immediately.')) return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.classList.add('is-loading');
+    try {
+      const res = await api(`/api/merchants/${encodeURIComponent(state.merchant.id)}/store-key`, { method: 'POST' });
+      state.merchant = res.merchant || { ...state.merchant, storeKeyPrefix: res.storeKeyPrefix };
+      state.merchants = state.merchants.map((m) => (m.id === state.merchant.id ? state.merchant : m));
+      $('#dev-new-key').textContent = res.storeKey;
+      $('#dev-new-key-box').hidden = false;
+      renderDevPanel();
+      toast('Store API key generated — copy it now');
+    } catch (err) {
+      toast(err.message || 'Could not generate Store API key', { tone: 'error' });
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove('is-loading');
+    }
+  });
+  $('#dev-copy-key').addEventListener('click', () => copyText($('#dev-new-key').textContent, 'Store API key copied'));
+  $('#dev-copy-curl').addEventListener('click', () => {
+    const key = $('#dev-new-key-box').hidden ? 'fp_live_YOUR_STORE_KEY' : $('#dev-new-key').textContent;
+    const snippet = `curl -X POST ${location.origin}/api/v1/checkout/sessions \\\n  -H "Authorization: Bearer ${key}" \\\n  -H "Content-Type: application/json" \\\n  -H "Idempotency-Key: order_1001" \\\n  -d '{"amountNgn":250000,"assetSymbol":"RUSD","rail":"FIBER"}'`;
+    copyText(snippet, 'curl snippet copied');
+  });
 
   $('#refresh').addEventListener('click', async (e) => {
     const svg = e.currentTarget.querySelector('svg');

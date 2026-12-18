@@ -208,6 +208,25 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FiberPayA
       intervalMs: config.pollerIntervalMs,
     });
 
+    const allowedOrigins = new Set<string>();
+    if (config.appOrigin) {
+      allowedOrigins.add(config.appOrigin.replace(/\/+$/, ''));
+    }
+    const localOriginRe = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i;
+    const isOriginAllowed = (origin: string | undefined): boolean => {
+      if (!origin) {
+        return true;
+      }
+      const normalized = origin.replace(/\/+$/, '');
+      if (allowedOrigins.has(normalized)) {
+        return true;
+      }
+      if (config.ckbNetwork === 'devnet' && localOriginRe.test(normalized)) {
+        return true;
+      }
+      return false;
+    };
+
     const ctx: AppContext = {
       config,
       pool,
@@ -229,6 +248,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FiberPayA
       poller,
       rates,
       syncAssetsFromDb: () => syncAssetRegistryFromDb(pool, ckbPayoutClient),
+      isOriginAllowed,
     };
 
     const app = Fastify({
@@ -236,28 +256,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FiberPayA
       trustProxy: config.trustProxy,
     });
 
-    const allowedOrigins = new Set<string>();
-    if (config.appOrigin) {
-      allowedOrigins.add(config.appOrigin.replace(/\/+$/, ''));
-    }
-    const localOriginRe = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i;
-
     await app.register(cors, {
       origin: (origin, cb) => {
-        if (!origin) {
-          cb(null, true);
-          return;
-        }
-        const normalized = origin.replace(/\/+$/, '');
-        if (allowedOrigins.has(normalized)) {
-          cb(null, true);
-          return;
-        }
-        if (config.ckbNetwork === 'devnet' && localOriginRe.test(normalized)) {
-          cb(null, true);
-          return;
-        }
-        cb(null, false);
+        cb(null, isOriginAllowed(origin));
       },
       methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
     });
@@ -267,16 +268,38 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FiberPayA
     app.addHook('onRequest', async (request, reply) => {
       const pathOnly = request.url.split('?', 1)[0] ?? '/';
       let limit = 0;
+      let bucket = '';
       if (pathOnly.startsWith('/api/auth/')) {
         limit = 120;
+        bucket = 'auth';
       } else if (pathOnly === '/api/withdrawals' && request.method === 'POST') {
         limit = 60;
+        bucket = 'withdraw';
+      } else if (
+        request.method === 'POST' &&
+        /^\/api\/payment-links\/[^/]+\/checkout$/.test(pathOnly)
+      ) {
+        limit = 60;
+        bucket = 'checkout';
+      } else if (request.method === 'POST' && /^\/api\/orders\/[^/]+\/verify$/.test(pathOnly)) {
+        limit = 120;
+        bucket = 'verify';
+      } else if (
+        request.method === 'POST' &&
+        (pathOnly === '/api/customer-wallet/fiber/pay' ||
+          pathOnly === '/api/customer-wallet/lightning/pay')
+      ) {
+        limit = 30;
+        bucket = 'devnet-pay';
+      } else if (request.method === 'POST' && pathOnly === '/api/wallet/resolve-evm') {
+        limit = 60;
+        bucket = 'resolve-evm';
       }
       if (limit === 0) {
         return;
       }
       const now = Date.now();
-      const bucketKey = `${request.ip}:${pathOnly.startsWith('/api/auth/') ? 'auth' : 'withdraw'}`;
+      const bucketKey = `${request.ip}:${bucket}`;
       let entry = rateBuckets.get(bucketKey);
       if (!entry || now >= entry.resetAt) {
         entry = { count: 0, resetAt: now + RATE_WINDOW_MS };
@@ -309,35 +332,40 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FiberPayA
       void reply.code(statusCode).send(body);
     });
 
-    const publicDir = resolvePublicDir();
-    const fiberJsDistDir = resolveFiberJsDistDir();
-    const indexHtmlBuffer = readFileSync(path.join(publicDir, 'index.html'));
-
-    await app.register(fastifyStatic, {
-      root: publicDir,
-      prefix: '/',
-      index: ['index.html'],
-    });
-
-    await app.register(fastifyStatic, {
-      root: fiberJsDistDir,
-      prefix: '/vendor/fiber-js/',
-      decorateReply: false,
-    });
-
     app.get('/favicon.ico', async (_request, reply) => {
       return reply.code(204).send();
     });
 
-    const serveCheckoutHtml = async (_request: unknown, reply: { type: (t: string) => { send: (b: Buffer) => unknown } }) => {
-      return reply.type('text/html; charset=utf-8').send(indexHtmlBuffer);
-    };
-    app.get('/pay', serveCheckoutHtml);
-    app.get('/pay/:orderId', serveCheckoutHtml);
-    app.get('/s', serveCheckoutHtml);
-    app.get('/s/:slug', serveCheckoutHtml);
-    app.get('/link', serveCheckoutHtml);
-    app.get('/link/:slug', serveCheckoutHtml);
+    if (config.serveLegacyUi) {
+      const publicDir = resolvePublicDir();
+      const fiberJsDistDir = resolveFiberJsDistDir();
+      const indexHtmlBuffer = readFileSync(path.join(publicDir, 'index.html'));
+
+      await app.register(fastifyStatic, {
+        root: publicDir,
+        prefix: '/',
+        index: ['index.html'],
+      });
+
+      await app.register(fastifyStatic, {
+        root: fiberJsDistDir,
+        prefix: '/vendor/fiber-js/',
+        decorateReply: false,
+      });
+
+      const serveCheckoutHtml = async (
+        _request: unknown,
+        reply: { type: (t: string) => { send: (b: Buffer) => unknown } },
+      ) => {
+        return reply.type('text/html; charset=utf-8').send(indexHtmlBuffer);
+      };
+      app.get('/pay', serveCheckoutHtml);
+      app.get('/pay/:orderId', serveCheckoutHtml);
+      app.get('/s', serveCheckoutHtml);
+      app.get('/s/:slug', serveCheckoutHtml);
+      app.get('/link', serveCheckoutHtml);
+      app.get('/link/:slug', serveCheckoutHtml);
+    }
 
     await registerHealthRoutes(app, ctx);
     await registerAuthRoutes(app, ctx);

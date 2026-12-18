@@ -59,8 +59,9 @@ function utf8ToHex(str) {
 /**
  * Runs the full sign-in. `onStep(step)` receives: 'connect' | 'challenge' | 'sign' | 'verify'.
  * `profile` ({ shopName, category }) creates the shop + Store QR on first sign-in.
+ * `role` is 'CUSTOMER' | 'MERCHANT' | 'BOTH'.
  */
-export async function signInWithWallet(wallet, { onStep, profile } = {}) {
+export async function signInWithWallet(wallet, { onStep, profile, role = 'BOTH' } = {}) {
   let credentials;
   onStep?.('connect');
 
@@ -117,7 +118,7 @@ export async function signInWithWallet(wallet, { onStep, profile } = {}) {
     auth: false,
     body: {
       ...credentials,
-      role: 'BOTH',
+      role: role || 'BOTH',
       shopName: profile?.shopName || null,
       category: profile?.shopName ? profile.category : null,
     },

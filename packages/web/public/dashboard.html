@@ -193,6 +193,7 @@
                 <div><strong id="net-network">—</strong><span>Network</span></div>
                 <div><strong id="net-offramp">—</strong><span>Bank payouts</span></div>
                 <div><strong id="net-tip">—</strong><span>CKB block</span></div>
+                <div><strong id="net-fiber-ch">—</strong><span>Fiber channels</span></div>
               </div>
             </article>
           </div>
@@ -217,10 +218,13 @@
           <div class="view-head"><div><h2>Payments</h2><p id="payments-sub">Every payment, its rail and its status.</p></div></div>
           <article class="panel table-card" style="margin-top: 0">
             <table class="data">
-              <thead><tr><th>Reference</th><th>Amount</th><th>Rail</th><th>Status</th><th class="hide-sm">Date</th></tr></thead>
+              <thead><tr><th>Reference</th><th>Amount</th><th>Rail</th><th>Status</th><th class="hide-sm">Date</th><th class="col-actions"><span class="sr-only">Actions</span></th></tr></thead>
               <tbody id="payments-body"></tbody>
             </table>
             <div class="empty" id="payments-empty" hidden></div>
+            <div style="padding: 12px 18px; text-align: center" id="payments-more-wrap" hidden>
+              <button class="btn btn-ghost btn-sm" type="button" id="payments-more">Load more</button>
+            </div>
           </article>
         </section>
 
@@ -229,10 +233,13 @@
           <div class="view-head"><div><h2>Payment links</h2><p>Reusable links and QR codes a company can pay from.</p></div><button class="btn btn-primary btn-sm btn-app" type="button" data-action="new-link"><svg width="16" height="16"><use href="#i-plus" /></svg><span>New link</span></button></div>
           <article class="panel table-card" style="margin-top: 0">
             <table class="data">
-              <thead><tr><th>Title</th><th>Amount</th><th>Rail</th><th>Status</th><th class="hide-sm">Link</th><th class="col-actions"><span class="sr-only">Actions</span></th></tr></thead>
+              <thead><tr><th>Title</th><th>Amount</th><th>Asset</th><th>Rail</th><th>Status</th><th class="hide-sm">Link</th><th class="col-actions"><span class="sr-only">Actions</span></th></tr></thead>
               <tbody id="links-body"></tbody>
             </table>
             <div class="empty" id="links-empty" hidden></div>
+            <div style="padding: 12px 18px; text-align: center" id="links-more-wrap" hidden>
+              <button class="btn btn-ghost btn-sm" type="button" id="links-more">Load more</button>
+            </div>
           </article>
         </section>
 
@@ -241,11 +248,41 @@
           <div class="view-head"><div><h2>Payouts</h2><p>Withdraw what you've earned to a CKB wallet or a Nigerian bank account.</p></div><button class="btn btn-primary btn-sm btn-app" type="button" data-action="withdraw"><svg width="16" height="16"><use href="#i-out" /></svg><span>Withdraw</span></button></div>
           <div class="balance-grid" id="balance-grid"></div>
           <article class="panel table-card">
+            <div class="panel-head">
+              <span class="panel-title">Withdrawals</span>
+            </div>
             <table class="data">
               <thead><tr><th>Destination</th><th>Amount</th><th>Mode</th><th>Status</th><th class="hide-sm">Date</th></tr></thead>
               <tbody id="payouts-body"></tbody>
             </table>
             <div class="empty" id="payouts-empty" hidden></div>
+            <div style="padding: 12px 18px; text-align: center" id="payouts-more-wrap" hidden>
+              <button class="btn btn-ghost btn-sm" type="button" id="payouts-more">Load more</button>
+            </div>
+          </article>
+
+          <article class="panel table-card" style="margin-top: 14px">
+            <div class="panel-head" style="flex-wrap: wrap; gap: 10px">
+              <span class="panel-title">Ledger</span>
+              <div style="display: flex; gap: 8px; align-items: center">
+                <select class="select" id="ledger-asset-filter" aria-label="Filter ledger by asset" style="width: auto; padding: 6px 28px 6px 10px; font-size: var(--text-xs)">
+                  <option value="">All assets</option>
+                </select>
+                <select class="select" id="ledger-type-filter" aria-label="Filter ledger by type" style="width: auto; padding: 6px 28px 6px 10px; font-size: var(--text-xs)">
+                  <option value="">All types</option>
+                  <option value="CREDIT">Credits</option>
+                  <option value="WITHDRAWAL">Withdrawals</option>
+                </select>
+              </div>
+            </div>
+            <table class="data">
+              <thead><tr><th>Type</th><th>Asset</th><th>Amount</th><th class="hide-sm">Swap fee</th><th class="hide-sm">Reference</th><th class="hide-sm">Date</th></tr></thead>
+              <tbody id="ledger-body"></tbody>
+            </table>
+            <div class="empty" id="ledger-empty" hidden></div>
+            <div style="padding: 12px 18px; text-align: center" id="ledger-more-wrap" hidden>
+              <button class="btn btn-ghost btn-sm" type="button" id="ledger-more">Load more</button>
+            </div>
           </article>
         </section>
 
@@ -306,6 +343,83 @@
                 <button class="btn btn-primary btn-sm" type="submit" id="pf-submit"><span>Save payout details</span></button>
               </div>
             </form>
+          </article>
+
+          <article class="panel settings-form" data-mode="getpaid" style="margin-top: 14px">
+            <div class="panel-head">
+              <span class="panel-title"><span class="chip-ico chip-cyan"><svg width="16" height="16"><use href="#i-pay" /></svg></span>Receive assets</span>
+            </div>
+            <p class="panel-sub">Choose your default receive asset for new payment links, or view all supported assets from the API.</p>
+            <div class="form-grid" style="margin-top: 12px">
+              <label class="field">
+                <span>Default receive asset</span>
+                <select class="select" id="pref-asset"></select>
+                <small>Pre-selected whenever you create a new payment link.</small>
+              </label>
+            </div>
+            <div id="assets-catalog" style="margin-top: 14px"></div>
+            <details style="margin-top: 16px; border-top: 1px solid var(--border-subtle); padding-top: 12px">
+              <summary style="cursor: pointer; font-size: var(--text-sm); font-weight: 500; color: var(--text-strong)">Register custom UDT asset (Admin API)</summary>
+              <form id="asset-create-form" class="form-grid" style="margin-top: 12px" novalidate>
+                <div class="form-alert form-span" id="asset-create-alert" hidden></div>
+                <label class="field">
+                  <span>Admin API key</span>
+                  <input class="input mono" type="password" id="ac-admin-key" autocomplete="off" placeholder="ADMIN_API_KEY" required />
+                </label>
+                <label class="field">
+                  <span>Symbol</span>
+                  <input class="input mono" id="ac-symbol" maxlength="20" placeholder="e.g. USDC" required />
+                </label>
+                <label class="field">
+                  <span>Name</span>
+                  <input class="input" id="ac-name" maxlength="120" placeholder="e.g. USD Coin (xUDT)" required />
+                </label>
+                <label class="field">
+                  <span>Decimals</span>
+                  <input class="input mono" type="number" id="ac-decimals" min="0" max="18" value="8" required />
+                </label>
+                <label class="field form-span">
+                  <span>TypeScript code_hash (0x + 64 hex)</span>
+                  <input class="input mono" id="ac-code-hash" placeholder="0x…" />
+                </label>
+                <label class="field">
+                  <span>TypeScript hash_type</span>
+                  <select class="select" id="ac-hash-type">
+                    <option value="data1">data1</option>
+                    <option value="data2">data2</option>
+                    <option value="type">type</option>
+                    <option value="data">data</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>TypeScript args (0x…)</span>
+                  <input class="input mono" id="ac-args" placeholder="0x…" />
+                </label>
+                <div class="form-actions form-span">
+                  <button class="btn btn-primary btn-sm" type="submit" id="ac-submit"><span>Register asset</span></button>
+                </div>
+              </form>
+            </details>
+          </article>
+
+          <article class="panel settings-form" data-mode="getpaid" style="margin-top: 14px">
+            <div class="panel-head">
+              <span class="panel-title"><span class="chip-ico chip-indigo"><svg width="16" height="16"><use href="#i-gear" /></svg></span>Developers &amp; Store API</span>
+            </div>
+            <p class="panel-sub">Create checkout sessions server-to-server with <code>@fiberpay/checkout-sdk</code> or REST. Store keys are shown once on creation.</p>
+            <dl style="margin-top: 12px">
+              <div class="kv"><dt>Merchant ID</dt><dd class="mono" style="display:flex;gap:8px;align-items:center"><span id="dev-merchant-id">—</span><button type="button" class="link-btn" id="dev-copy-mid">Copy</button></dd></div>
+              <div class="kv"><dt>Store API key</dt><dd class="mono" id="dev-key-status">Not issued yet</dd></div>
+              <div class="kv"><dt>Live rates endpoint</dt><dd class="mono"><a href="/api/v1/rates" target="_blank" rel="noopener">GET /api/v1/rates</a></dd></div>
+            </dl>
+            <div style="margin-top: 12px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center">
+              <button class="btn btn-primary btn-sm" type="button" id="dev-issue-key"><span>Generate Store API key</span></button>
+              <button class="btn btn-ghost btn-sm" type="button" id="dev-copy-curl">Copy curl snippet</button>
+            </div>
+            <div id="dev-new-key-box" hidden style="margin-top: 12px; padding: 12px; border-radius: var(--r-md); background: var(--blue-25); border: 1px solid var(--blue-100)">
+              <small style="display:block;font-weight:600;margin-bottom:6px">Copy this Store API key now — it will not be shown again:</small>
+              <div class="copy-row"><code id="dev-new-key">—</code><button class="btn btn-sm btn-primary" type="button" id="dev-copy-key">Copy key</button></div>
+            </div>
           </article>
 
           <article class="panel" data-mode="paying" id="start-getting-paid" style="margin-top: 14px">
@@ -381,6 +495,19 @@
             </select>
             <small>The asset credited to your FiberPay balance.</small>
           </label>
+
+          <label class="field" id="f-slug" style="--i: 6">
+            <span>Custom link slug <span class="muted" style="font-weight: 400">(optional)</span></span>
+            <input class="input mono" name="slug" id="link-slug" maxlength="64" placeholder="e.g. brand-milestone-1" autocomplete="off" />
+            <small id="slug-preview">Leave blank to auto-generate, or pick a custom /s/… path.</small>
+          </label>
+
+          <label class="field" id="f-success-url" style="--i: 7">
+            <span>Return URL after payment <span class="muted" style="font-weight: 400">(optional)</span></span>
+            <input class="input" name="successUrl" id="link-success-url" maxlength="500" placeholder="https://yoursite.com/thanks" autocomplete="off" />
+            <small class="field-error" id="success-url-error" hidden>Enter a valid http:// or https:// URL.</small>
+            <small>Where the payer is sent once the invoice is paid.</small>
+          </label>
         </div>
 
         <div class="link-done" id="link-done" hidden>
@@ -392,6 +519,7 @@
           <div class="link-actions">
             <a class="btn btn-sm btn-ghost" id="done-open" target="_blank" rel="noopener">Open checkout</a>
             <a class="btn btn-sm btn-ghost" id="done-print" target="_blank" rel="noopener">Print QR card</a>
+            <button class="btn btn-sm btn-ghost" type="button" id="done-embed">Copy embed HTML</button>
           </div>
         </div>
       </form>

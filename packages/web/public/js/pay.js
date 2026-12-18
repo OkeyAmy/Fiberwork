@@ -1,7 +1,7 @@
 // Checkout: /s/<slug> (payment link) → invoice → paid receipt; /pay/<orderId> opens an invoice directly.
 // Signed-in payers send their session so the payment is recorded under "Paying freelancers".
 
-import { api, session } from './api.js';
+import { api, fmtBpsPct, getRates, session } from './api.js';
 import { formatAmountInput, parseAmount } from './link-form.js';
 import { initRipples, toast } from './motion.js';
 import { initSegmented, markInvalid, placeAllThumbs, segValue, setSeg } from './sheet.js';
@@ -12,7 +12,73 @@ const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const initial = (s) => (String(s || 'F').trim().charAt(0) || 'F').toUpperCase();
 
-const state = { link: null, data: null, es: null, timer: 0, slug: null };
+const state = {
+  link: null,
+  data: null,
+  es: null,
+  timer: 0,
+  redirectTimer: 0,
+  slug: null,
+  rates: null,
+  idemSig: '',
+  idemKey: '',
+};
+
+function makeIdempotencyKey() {
+  if (globalThis.crypto?.randomUUID) return `web_${crypto.randomUUID()}`;
+  return `web_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+}
+
+function getCheckoutIdempotencyKey(sig) {
+  if (state.idemSig !== sig || !state.idemKey) {
+    state.idemSig = sig;
+    state.idemKey = makeIdempotencyKey();
+  }
+  return state.idemKey;
+}
+
+function safeRedirectUrl(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function updateRailHint(rail) {
+  const spreadBps = state.rates?.fees?.lightningSpreadBps?.default ?? 40;
+  const fiberBps = state.rates?.fees?.fiberFeeBps ?? 0;
+  $('#l-rail-hint').textContent =
+    rail === 'LIGHTNING'
+      ? `Pay a Bitcoin Lightning invoice. A ${fmtBpsPct(spreadBps, '0.4')} swap fee is added.`
+      : `${fmtBpsPct(fiberBps, '0')} fee. Pay the invoice from any Fiber wallet or node.`;
+}
+
+function renderVerificationEvents(container, events) {
+  if (!container) return;
+  if (!Array.isArray(events) || !events.length) {
+    container.hidden = true;
+    container.innerHTML = '';
+    return;
+  }
+  container.hidden = false;
+  container.innerHTML = `<div class="muted" style="font-weight:600;margin-bottom:6px">Verification log (${events.length})</div>` +
+    events
+      .slice(-5)
+      .reverse()
+      .map((ev) => {
+        const at = ev.createdAt ? new Date(ev.createdAt).toLocaleTimeString('en-GB') : '';
+        const status = ev.statusAfter || ev.invoiceStatus || 'checked';
+        const note = ev.reason || ev.message || (ev.paidAmount ? `paid ${ev.paidAmount}` : '');
+        return `<div style="display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-top:1px solid var(--border-subtle)">
+          <span><strong>${esc(status)}</strong>${note ? ` · ${esc(note)}` : ''}</span>
+          <span class="mono muted">${esc(at)}</span>
+        </div>`;
+      })
+      .join('');
+}
 
 function show(name) {
   STATES.forEach((s) => ($(`#st-${s}`).hidden = s !== name));
@@ -38,7 +104,7 @@ async function loadLink(slug) {
   }
 }
 
-function renderLink({ paymentLink: l, merchant }) {
+function renderLink({ paymentLink: l, merchant, assets }) {
   document.title = `Pay ${merchant?.businessName || 'freelancer'} — FiberPay`;
   $('#l-initial').textContent = initial(merchant?.businessName);
   $('#l-payee').textContent = merchant?.businessName || 'Freelancer';
@@ -46,14 +112,18 @@ function renderLink({ paymentLink: l, merchant }) {
   $('#l-title').textContent = l.title;
   $('#l-desc').hidden = !l.description;
   $('#l-desc').textContent = l.description || '';
+  const assetMeta = Array.isArray(assets) ? assets.find((a) => a.symbol === l.assetSymbol) : null;
+  const assetLabel = assetMeta ? `${assetMeta.symbol} (${assetMeta.name})` : l.assetSymbol;
   const fixed = l.amountNgnKobo !== null;
   $('#l-fixed').hidden = !fixed;
   $('#l-open').hidden = fixed;
   if (fixed) {
     $('#l-amount').textContent = `₦${new Intl.NumberFormat('en-NG').format(Number(BigInt(l.amountNgnKobo)) / 100)}`;
-    $('#l-asset').textContent = `Settles to the freelancer in ${l.assetSymbol}`;
+    $('#l-asset').textContent = `Settles to the freelancer in ${assetLabel}`;
   }
-  setSeg(document.body, 'rail', l.defaultRail || 'FIBER');
+  const rail = l.defaultRail || 'FIBER';
+  setSeg(document.body, 'rail', rail);
+  updateRailHint(rail);
   $('#l-who').textContent = session.token
     ? 'You’re signed in, so this payment is saved to your FiberPay dashboard.'
     : 'Paying for a company? Log in first to keep a record of this payment.';
@@ -75,6 +145,8 @@ async function submitLink(e) {
     if (markInvalid($('#l-open'), $('#l-amount-error'), !(value > 0))) return $('#l-amount-input').focus();
     body.amountNgn = normal;
   }
+  const sig = `${l.slug}:${body.rail}:${body.amountNgn ?? l.amountNgnKobo ?? ''}`;
+  const idempotencyKey = getCheckoutIdempotencyKey(sig);
   const btn = $('#l-submit');
   btn.disabled = true;
   btn.classList.add('is-loading');
@@ -82,9 +154,12 @@ async function submitLink(e) {
   try {
     const data = await api(`/api/payment-links/${encodeURIComponent(l.slug)}/checkout`, {
       method: 'POST',
-      body,
+      body: { ...body, idempotencyKey },
+      headers: { 'Idempotency-Key': idempotencyKey },
       auth: Boolean(session.token),
     });
+    state.idemSig = '';
+    state.idemKey = '';
     history.pushState({ orderId: data.order.id }, '', `/pay/${data.order.id}`);
     openOrder(data);
   } catch (err) {
@@ -138,6 +213,14 @@ function render() {
   const s = $('#o-status');
   s.className = `badge ${order.status === 'UNDER_REVIEW' ? 'badge-warning' : 'badge-info'}`;
   s.textContent = order.status === 'UNDER_REVIEW' ? 'under review' : 'waiting for payment';
+  const anomalyEl = $('#o-anomaly');
+  if (order.anomalyReason) {
+    anomalyEl.textContent = `Verification notice: ${order.anomalyReason}`;
+    anomalyEl.hidden = false;
+  } else {
+    anomalyEl.hidden = true;
+  }
+  renderVerificationEvents($('#o-verification'), state.data.verificationEvents);
   show('order');
 
   const tick = () => {
@@ -159,6 +242,7 @@ function render() {
 function renderPaid() {
   const { order, merchant, formatted } = state.data;
   closeStream();
+  clearInterval(state.redirectTimer);
   $('#p-sub').textContent = `${formatted?.amountNgn || ''} sent to ${merchant?.businessName || 'the freelancer'}.`;
   const rows = [
     ['Paid to', merchant?.businessName || '—'],
@@ -168,10 +252,42 @@ function renderPaid() {
     ['Receipt', order.id],
     ['Settled', new Date(order.settledAt || Date.now()).toLocaleString('en-GB')],
   ];
+  if (order.anomalyReason) rows.push(['Note', order.anomalyReason]);
   $('#p-receipt').innerHTML = rows.map(([k, v], i) => `<div style="--i:${i}"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('');
-  $('#p-actions').innerHTML = session.token
-    ? '<a class="btn btn-primary btn-sm" href="/dashboard#payments">View in dashboard</a><button class="btn btn-ghost btn-sm" type="button" onclick="print()">Print receipt</button>'
-    : '<button class="btn btn-primary btn-sm" type="button" onclick="print()">Print receipt</button>';
+  renderVerificationEvents($('#p-verification'), state.data.verificationEvents);
+
+  const redirectTo = safeRedirectUrl(order.successUrl);
+  const actions = [];
+  if (redirectTo) {
+    actions.push(`<a class="btn btn-primary btn-sm" href="${esc(redirectTo)}" rel="noopener noreferrer">Continue to ${esc(new URL(redirectTo).hostname)}</a>`);
+  }
+  if (session.token) {
+    actions.push(`<a class="btn ${redirectTo ? 'btn-ghost' : 'btn-primary'} btn-sm" href="/dashboard#payments">View in dashboard</a>`);
+  }
+  actions.push(`<button class="btn ${redirectTo || session.token ? 'btn-ghost' : 'btn-primary'} btn-sm" type="button" onclick="print()">Print receipt</button>`);
+  $('#p-actions').innerHTML = actions.join('');
+
+  const note = $('#p-redirect-note');
+  if (redirectTo) {
+    let left = 5;
+    note.hidden = false;
+    note.innerHTML = `Redirecting in <strong id="p-redir-sec">${left}</strong>s… <button type="button" class="link-btn" id="p-redir-cancel">Stay here</button>`;
+    $('#p-redir-cancel')?.addEventListener('click', () => {
+      clearInterval(state.redirectTimer);
+      note.hidden = true;
+    });
+    state.redirectTimer = setInterval(() => {
+      left -= 1;
+      const secEl = $('#p-redir-sec');
+      if (secEl) secEl.textContent = String(Math.max(0, left));
+      if (left <= 0) {
+        clearInterval(state.redirectTimer);
+        location.assign(redirectTo);
+      }
+    }, 1000);
+  } else {
+    note.hidden = true;
+  }
   show('paid');
 }
 
@@ -196,7 +312,14 @@ function subscribe(orderId) {
       if (msg.type !== 'order_update' || msg.order?.id !== orderId) return;
       const before = state.data.order.status;
       state.data = { ...state.data, order: { ...state.data.order, ...msg.order }, swapOrder: msg.swapOrder ?? state.data.swapOrder };
-      if (before !== state.data.order.status) render();
+      if (before !== state.data.order.status) {
+        api(`/api/orders/${encodeURIComponent(orderId)}`, { auth: false })
+          .then((fresh) => {
+            state.data = { ...state.data, ...fresh };
+            render();
+          })
+          .catch(() => render());
+      }
     } catch {
       /* ignore malformed frames */
     }
@@ -215,8 +338,11 @@ async function verify(quiet = false) {
     const res = await api(`/api/orders/${encodeURIComponent(state.data.order.id)}/verify`, { method: 'POST', auth: false });
     const before = state.data.order.status;
     state.data = { ...state.data, order: res.order, swapOrder: res.swapOrder ?? state.data.swapOrder };
-    if (before !== res.order.status) render();
-    else if (!quiet) $('#o-feedback').textContent = 'Not received yet. This page updates as soon as it lands.';
+    if (before !== res.order.status || res.order.anomalyReason) {
+      const fresh = await api(`/api/orders/${encodeURIComponent(state.data.order.id)}`, { auth: false }).catch(() => null);
+      if (fresh) state.data = { ...state.data, ...fresh };
+      render();
+    } else if (!quiet) $('#o-feedback').textContent = 'Not received yet. This page updates as soon as it lands.';
   } catch (err) {
     if (!quiet) $('#o-feedback').textContent = err.message;
   } finally {
@@ -266,11 +392,14 @@ function route() {
 
 initRipples();
 initSegmented(document.body);
+getRates().then((r) => {
+  if (r) {
+    state.rates = r;
+    updateRailHint(segValue(document.body, 'rail') || 'FIBER');
+  }
+});
 document.querySelector('[data-segmented="rail"]').addEventListener('change', (e) => {
-  $('#l-rail-hint').textContent =
-    e.detail === 'LIGHTNING'
-      ? 'Pay a Bitcoin Lightning invoice. A 0.4% swap fee is added.'
-      : '0% fee. Pay the invoice from any Fiber wallet or node.';
+  updateRailHint(e.detail);
 });
 $('#l-amount-input').addEventListener('input', (e) => {
   if (formatAmountInput(e.target) > 0) markInvalid($('#l-open'), $('#l-amount-error'), false);

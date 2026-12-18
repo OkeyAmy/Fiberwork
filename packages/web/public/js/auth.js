@@ -44,7 +44,7 @@ export function mountWalletPicker(container, onPick) {
 const STEP_ORDER = ['connect', 'challenge', 'sign', 'verify'];
 
 /** Drives the .progress-list checklist while the wallet sign-in runs. */
-export async function runSignIn(wallet, { progressEl, feedbackEl, profile }) {
+export async function runSignIn(wallet, { progressEl, feedbackEl, profile, role = 'BOTH' }) {
   const items = [...progressEl.querySelectorAll('.progress-item')];
   const setStep = (step) => {
     const idx = STEP_ORDER.indexOf(step);
@@ -57,7 +57,7 @@ export async function runSignIn(wallet, { progressEl, feedbackEl, profile }) {
   feedbackEl.textContent = '';
   items.forEach((el) => el.classList.remove('is-done', 'is-active', 'is-error'));
   try {
-    const result = await signInWithWallet(wallet, { onStep: setStep, profile });
+    const result = await signInWithWallet(wallet, { onStep: setStep, profile, role });
     items.forEach((el) => {
       el.classList.remove('is-active');
       el.classList.add('is-done');

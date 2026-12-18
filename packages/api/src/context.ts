@@ -45,6 +45,7 @@ export interface AppContext {
   poller: OrderBackgroundPoller;
   rates: FxRatesConfig;
   syncAssetsFromDb: () => Promise<AssetRecord[]>;
+  isOriginAllowed: (origin: string | undefined) => boolean;
 }
 
 export function registerAssetInRegistry(client: CkbL1PayoutClient, asset: AssetRecord): void {

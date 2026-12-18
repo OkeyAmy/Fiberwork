@@ -32,10 +32,10 @@ export const session = {
   },
 };
 
-export async function api(path, { method = 'GET', body, auth = true } = {}) {
-  const headers = { accept: 'application/json' };
-  if (body !== undefined) headers['content-type'] = 'application/json';
-  if (auth && session.token) headers.authorization = `Bearer ${session.token}`;
+export async function api(path, { method = 'GET', body, auth = true, headers: extraHeaders } = {}) {
+  const headers = { accept: 'application/json', ...(extraHeaders || {}) };
+  if (body !== undefined && !headers['content-type']) headers['content-type'] = 'application/json';
+  if (auth && session.token && !headers.authorization) headers.authorization = `Bearer ${session.token}`;
 
   let res;
   try {
@@ -66,3 +66,18 @@ export const WORK_CATEGORIES = [
   'Consulting',
   'Other Services',
 ];
+
+let ratesPromise = null;
+export function getRates({ refresh = false } = {}) {
+  if (!ratesPromise || refresh) {
+    ratesPromise = api('/api/v1/rates', { auth: false }).catch(() => null);
+  }
+  return ratesPromise;
+}
+
+export function fmtBpsPct(bps, fallback = '0') {
+  const n = Number(bps);
+  if (!Number.isFinite(n)) return `${fallback}%`;
+  const pct = n / 100;
+  return `${Number.isInteger(pct) ? pct : Number(pct.toFixed(2))}%`;
+}

@@ -236,13 +236,18 @@ export async function registerOrderRoutes(app: FastifyInstance, ctx: AppContext)
 
     reply.hijack();
     const res = reply.raw;
-    res.writeHead(200, {
+    const reqOrigin = typeof request.headers.origin === 'string' ? request.headers.origin : undefined;
+    const sseHeaders: Record<string, string> = {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
-      'Access-Control-Allow-Origin': '*',
-    });
+    };
+    if (reqOrigin && ctx.isOriginAllowed(reqOrigin)) {
+      sseHeaders['Access-Control-Allow-Origin'] = reqOrigin;
+      sseHeaders.Vary = 'Origin';
+    }
+    res.writeHead(200, sseHeaders);
     res.flushHeaders?.();
 
     const writeEvent = (event: OrderSseEvent) => {
