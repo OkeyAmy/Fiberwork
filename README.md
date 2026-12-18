@@ -109,11 +109,11 @@ Open `http://localhost:5173`. Set `FIBERPAY_API_URL` if the API is not on `http:
 
 With the web app (`http://localhost:5173`):
 
-1. Click **Get started**, pick **I hire freelancers**, **I'm a freelancer** or **Both**, and sign with your wallet.
-2. As a freelancer, open **Payment links** and create a fixed-price or open-amount link. Copy it, edit it, or turn it off from the table.
-3. Open the link (`/s/<slug>`) as the company. Signed in, the payment is recorded under **Paying freelancers**. Choose Fiber or Lightning and pay the invoice; the page updates live and ends on a receipt.
-4. Switch workspaces from the account button at the top of the sidebar. **Freelancers** lists everyone you've paid, with **Pay again**.
-5. In **Settings**, add payout details (bank and CKB wallet), then **Withdraw** from **Payouts**.
+1. Click **Get started**, pick **I hire freelancers** (`CUSTOMER`), **I'm a freelancer** (`MERCHANT`) or **Both** (`BOTH`), and sign with your wallet. Your dashboard defaults to the matching workspace.
+2. As a freelancer, open **Payment links** and create a fixed-price or open-amount link with any enabled receive asset, optional custom `/s/<slug>`, and optional return URL (`successUrl`). Copy the link, embed HTML, or QR, edit it, or turn it off from the table.
+3. Open the link (`/s/<slug>`) as the company. Signed in, the payment is recorded under **Paying freelancers**. Choose Fiber or Lightning (live fee copy from `/api/v1/rates`); checkout sends a per-submission `Idempotency-Key`, streams live status over SSE (`GET /api/orders/:id/events`), shows verification logs/notices, and redirects to `successUrl` (with cancelable countdown) once `PAID`.
+4. Switch workspaces from the account button at the top of the sidebar. **Payments** supports cancelling `PENDING` invoices (`POST /api/orders/:id/cancel`) and **Load more** pagination; **Freelancers** lists everyone you've paid, with **Pay again**; **Overview → Network** surfaces live Fiber hub channels/peers from `GET /api/fiber/status`.
+5. In **Payouts**, track balances, withdrawals, and the filterable **Ledger** (`GET /api/merchants/:id/ledger`). In **Settings**, manage payout details (bank and CKB wallet), **Receive assets** (default receive asset + optional Admin API UDT registration), and **Developers & Store API** (generate/rotate Store API keys + copyable `curl` snippet).
 
 With the reference UI (`http://localhost:3001`):
 
@@ -161,6 +161,10 @@ VASP_API_KEY=
 # Optional: protect POST /api/assets (leave empty to keep asset writes disabled)
 ADMIN_API_KEY=
 
+# Optional: devnet demo wallet & legacy API UI flags
+ENABLE_DEVNET_CUSTOMER_WALLET=true
+SERVE_LEGACY_UI=true
+
 # Optional: FX rate overrides (micro-USD, where 1 USD = 1000000)
 NGN_PER_USD=1600
 CKB_USD_MICRO=10000
@@ -200,7 +204,8 @@ ADMIN_API_KEY=your-long-random-admin-secret
 ```
 
 Outside `devnet`:
-- Devnet customer-wallet endpoints (`/api/customer-wallet/*/pay`) are disabled and return `403`.
+- Devnet customer-wallet endpoints (`/api/customer-wallet/*/pay`) are disabled and return `403` (and can also be explicitly disabled on public devnets with `ENABLE_DEVNET_CUSTOMER_WALLET=false`).
+- Legacy UI serving (`packages/api/public/`) defaults to off on `mainnet` (`SERVE_LEGACY_UI=false`); serve `packages/web` as the public frontend.
 - Customers pay invoices with any external Fiber or Bitcoin Lightning wallet.
 - To enable Lightning swaps on testnet/mainnet, also set `LND_HUB_REST_URL`, `LND_MACAROON_HEX`, `SWAP_PREIMAGE_SECRET`, and point `FIBER_PAYER_RPC_URL` at an operator-funded Fiber settlement node.
 
@@ -223,13 +228,18 @@ Outside `devnet`:
 | `POST /api/auth/wallet-login` | Verifies the wallet signature, creates a session, and optionally creates a shop + Store QR |
 | `POST /api/payment-links` | Creates an open-amount Store QR or fixed-price `/s/<slug>` link (owner auth required) |
 | `GET /print/:slug` | Printable counter QR card (`Scan & Enter Any Amount`) |
-| `POST /api/payment-links/:slug/checkout` | Creates a live invoice when a customer enters their purchase total on `/s/<slug>` |
+| `POST /api/payment-links/:slug/checkout` | Creates a live invoice on `/s/<slug>` (supports `Idempotency-Key`, rate-limited) |
 | `POST /api/v1/checkout/sessions` | Server-to-server checkout creation using a Store API key (`fp_dev_` / `fp_live_`) |
-| `GET /api/orders/:id/events` | Real-time SSE stream for order and swap status updates |
+| `GET /api/v1/rates` | Returns live FX quotes, Fiber/Lightning fee bps, NRS stamp duty/VAT, and enabled assets |
+| `GET /api/orders/:id/events` | Real-time SSE stream for order and swap status updates (CORS allowlist enforced) |
+| `POST /api/orders/:id/cancel` | Cancels a `PENDING` order's Fiber invoice and Lightning swap (owner auth required) |
 | `GET /api/payer/orders` | Payments the signed-in wallet has made, each with the payee's public profile (session auth required) |
+| `GET /api/merchants/:id/ledger` | Paginated, filterable (`assetSymbol`, `type`) immutable merchant ledger (owner auth required) |
+| `POST /api/merchants/:id/store-key` | Issues or rotates a merchant's Store API key (`fp_dev_` / `fp_live_`, owner auth required) |
 | `POST /api/withdrawals` | Executes a CKB Layer-1 payout (`LIVE`) or bank transfer (`LIVE` VASP or `SIMULATED`) (owner auth required) |
-| `POST /api/assets` | Whitelists a new CKB UDT (`typeScript`, `cellDeps`, decimals) (`ADMIN_API_KEY` required) |
+| `GET /api/assets` / `POST /api/assets` | Lists whitelisted assets / whitelists a new CKB UDT (`ADMIN_API_KEY` required for `POST`) |
 | `GET /api/health` | Returns live Postgres, CKB, Fiber (`0.11.0-rc2`), and LND health checks |
+| `GET /api/fiber/status` | Returns live Fiber hub/payer and LND node info, peer counts, and open channels |
 
 ---
 

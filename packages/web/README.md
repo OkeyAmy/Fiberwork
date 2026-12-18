@@ -13,14 +13,15 @@ FIBERPAY_API_URL=https://pay.example.com PORT=8080 bun packages/web/server.mjs
 
 | Path | What |
 | --- | --- |
-| `public/index.html` | Landing page |
-| `public/signup.html` | 3-step sign-up: company or freelancer (name + category) → wallet → signed challenge |
+| `public/index.html` | Landing page (hydrates live Fiber/Lightning/NRS fee copy from `GET /api/v1/rates`) |
+| `public/signup.html` | 3-step sign-up: company (`CUSTOMER`), freelancer (`MERCHANT`), or both (`BOTH`) → wallet → signed challenge |
 | `public/login.html` | Wallet sign-in |
-| `public/dashboard.html` + `js/dashboard.js` | Signed-in app with two workspaces on one wallet, switched from the sidebar: Paying freelancers (payments sent, freelancers paid) and Getting paid (links, payments in, balances, withdrawals, payout details). `js/payouts.js` holds the withdraw drawer and payout-details form; `js/sheet.js` the shared drawer. `js/link-form.js` is the create-payment-link drawer (`POST /api/payment-links`, then share URL + QR). A wallet with a payee profile sees the freelancer view; one without sees the company view |
-| `public/pay.html` + `js/pay.js` | Customer checkout: payment link → amount and rail → invoice QR with live status (SSE) → receipt. Signed-in payers are recorded under Paying freelancers |
+| `public/dashboard.html` + `js/dashboard.js` | Signed-in app with two workspaces on one wallet, defaulted by user role and switched from the sidebar: Paying freelancers (instant first paint from `/api/auth/me`, payments sent, freelancers paid) and Getting paid (links with asset column, payments in with `PENDING` order cancel, balances, withdrawals, filterable ledger, payout details, Receive assets + Admin UDT registration, Developers/Store API key panel, and live Fiber hub channels from `/api/fiber/status`). All tables support **Load more** pagination. `js/payouts.js` holds the withdraw drawer (dynamic stamp duty from `/api/v1/rates`) and payout-details form; `js/sheet.js` the shared drawer; `js/link-form.js` the create/edit payment-link drawer (dynamic `/api/assets`, preferred default asset, custom `slug` preview, `successUrl`, and copyable `embedHtml`) |
+| `public/pay.html` + `js/pay.js` | Customer checkout: payment link → amount and rail (live fee copy from `/api/v1/rates`) → idempotent checkout (`Idempotency-Key`) → invoice QR with live SSE status (`GET /api/orders/:id/events`) + verification log & anomaly alerts → receipt with safe `successUrl` redirect countdown. Signed-in payers are recorded under Paying freelancers |
+| `public/js/api.js` | Thin REST client (custom headers support, session storage, cached `getRates()` + `fmtBpsPct()`) |
 | `public/css/tokens.css` | Design tokens (blue corporate palette, type, spacing, radius, motion) |
 | `public/css/base.css` | Shared components: buttons, tags, badges, inputs, cards, media, toasts, reveal and page transitions |
-| `public/js/wallet.js` | EIP-6963 + CKB wallet discovery and the `/api/auth/challenge` → sign → `/api/auth/wallet-login` flow |
+| `public/js/wallet.js` | EIP-6963 + CKB wallet discovery and the `/api/auth/challenge` → sign → `/api/auth/wallet-login` flow (with role mapping) |
 | `public/js/motion.js` | Scroll reveal, split-word headlines, count-ups, ripples, toasts, page-transition fallback |
 
 ## Images

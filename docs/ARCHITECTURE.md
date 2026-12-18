@@ -1,6 +1,6 @@
 # FiberPay Architecture
 
-FiberPay separates protocol RPC handling, PostgreSQL persistence, core business logic, store SDK integration, and the dual-stack Fastify server across five workspace packages.
+FiberPay separates protocol RPC handling, PostgreSQL persistence, core business logic, store SDK integration, the dual-stack Fastify API server, and the product web app across six workspace packages.
 
 ## 1. Runtime Stack & Live Topology
 
@@ -33,6 +33,7 @@ FiberPay is a managed merchant application on Fiber's open rails. It relies on C
   - `002_users_wallets_checkout.sql`: Auth sessions, store ownership, hashed Store API keys, idempotent orders (`uq_orders_merchant_idempotency`), and reusable payment links.
   - `003_external_wallets_and_store_slug.sql`: Drops wallet custody columns NOT NULL, adds `EVM_OMNILOCK` and `CKB_NATIVE`, stores `evm_address` & `wallet_provider`, and adds `merchants.slug`.
   - `004_wallet_first_auth.sql`: Drops NOT NULL on legacy columns, normalizes legacy wallet types, and preserves wallet-only auth rows cleanly.
+  - `005_auth_challenges.sql`: Single-use 5-minute wallet authentication challenge nonces.
 
 ### `@fiberpay/core` (`packages/core/`)
 
@@ -46,7 +47,13 @@ FiberPay is a managed merchant application on Fiber's open rails. It relies on C
 
 - Zero-dependency TypeScript client wrapping `POST /api/v1/checkout/sessions`, `GET /api/v1/checkout/sessions/:id`, and `GET /api/v1/rates`.
 
-### `@fiberpay/api` & Web UI (`packages/api/`)
+### `@fiberpay/api` (`packages/api/`)
 
-- Dual-stack Fastify server (`HOST=::`, `APP_ORIGIN`, `TRUST_PROXY`) emitting COOP/COEP headers on `/` , `/pay/:orderId`, `/s/:slug`, `/link/:slug`, and `/vendor/fiber-js/` for `@nervosnetwork/fiber-js@0.11.0-rc2`.
-- Wallet-first web UI leading with MetaMask (EIP-6963 / `window.ethereum`) + CKB address sign-in, permanent open-amount Store Counter QR stands, Counter POS, customer checkout, and inline bank/L1 withdrawals.
+- Dual-stack Fastify server (`HOST=::`, `APP_ORIGIN`, `TRUST_PROXY`) emitting COOP/COEP headers on `/`, `/pay/:orderId`, `/s/:slug`, `/link/:slug`, and `/vendor/fiber-js/` for `@nervosnetwork/fiber-js@0.11.0-rc2`.
+- **Security & rate limiting:** Shared `isOriginAllowed` CORS allowlist enforced on both REST and the SSE order stream (`GET /api/orders/:id/events`, with `Vary: Origin`, no wildcard `*`). Per-IP rate-limit buckets cover `/api/auth/*`, `POST /api/withdrawals`, `POST /api/payment-links/:slug/checkout`, `POST /api/orders/:id/verify`, `POST /api/customer-wallet/*/pay`, and `POST /api/wallet/resolve-evm`.
+- **Feature gates:** `ENABLE_DEVNET_CUSTOMER_WALLET` gates devnet demo-payer endpoints; `SERVE_LEGACY_UI` gates serving the legacy reference UI in `packages/api/public/` (off on `mainnet` by default). `GET /api/fiber/status` exposes live Fiber/LND node and channel telemetry.
+
+### `@fiberpay/web` (`packages/web/`)
+
+- Zero-build static HTML/CSS/ES-module web app (`server.mjs` proxies `/api/*` REST+SSE and `/print/*` to `@fiberpay/api`).
+- Role-aware two-workspace dashboard (**Paying freelancers** and **Getting paid**), dynamic `/api/v1/rates` fee copy, idempotent checkout (`Idempotency-Key`), live SSE status + verification timeline, custom slugs + `successUrl` redirect + embed HTML, filterable ledger, `PENDING` order cancellation, pagination, receive-asset selector + Admin UDT registration, and Store API key management.
