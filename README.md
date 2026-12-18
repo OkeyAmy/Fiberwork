@@ -9,7 +9,9 @@ Here is how a shop uses it:
 3. **Get paid in seconds.** A customer scans the QR, types what they owe in Naira, and pays over the Nervos Fiber Network (`0%` collection fee) or Bitcoin Lightning (`0.4%` default swap spread).
 4. **Withdraw when ready.** Send earnings directly to your connected CKB wallet on Layer 1, or withdraw to a Nigerian bank account (enter bank + 10-digit account number at payout time, with NRS Circular 2026/21 1.5% stamp duty and 0% VAT calculated automatically).
 
-> **Note:** The web app in `packages/api/public/` is a working reference UI built to test and demo the REST + SSE API. The mobile app is still pending on top of the same backend.
+Companies use the same wallet to pay the freelancers they hire: open a freelancer's payment link, pay over Fiber or Lightning, and keep a record of every payment and payee. One wallet can do both. The dashboard switches between a **Paying freelancers** workspace and a **Getting paid** workspace.
+
+> **Note:** `packages/web/` is the product web app (landing page, wallet sign-up and login, dashboard, checkout). `packages/api/public/` is the older reference UI kept for testing the REST + SSE API. The mobile app is still pending on top of the same backend.
 
 ---
 
@@ -42,7 +44,7 @@ FiberPay runs on top of the Nervos Fiber Network (`nervos/fiber:0.11.0-rc2`) and
 ## What Is Required
 
 - **Node.js** `>= 20`
-- **pnpm** (`corepack enable` or `npm i -g pnpm`)
+- **pnpm** (`corepack enable` or `npm i -g pnpm`) or **bun** (`bun install` works with the same workspaces; `bun.lock` is committed)
 - **Docker** and **Docker Compose** (for PostgreSQL 17, CKB devnet, Fiber `v0.11.0-rc2`, bitcoind, and LND)
 - **A browser wallet** (MetaMask, Rabby, OKX, Coinbase Wallet, or a mobile wallet dApp browser) to sign in through the web UI
 
@@ -93,7 +95,27 @@ pnpm --filter @fiberpay/api start
 
 Open `http://localhost:3001` in your browser (do not open `packages/api/public/index.html` directly via `file://`).
 
+To use the new web app instead, start it in a second terminal. It has no build step and proxies `/api/*` and `/print/*` to the API:
+
+```bash
+bun run packages/web/server.mjs          # or: node packages/web/server.mjs
+```
+
+Open `http://localhost:5173`. Set `FIBERPAY_API_URL` if the API is not on `http://127.0.0.1:3001`. See [`packages/web/README.md`](packages/web/README.md) for the pages and files.
+
+**No Docker?** Run PostgreSQL yourself (for example in WSL), set `DATABASE_URL`, and point the API at CKB testnet (`FIBER_NETWORK=testnet`, `CKB_NETWORK=testnet`, `CKB_RPC_URL=https://testnet.ckb.dev/rpc`, `FIBER_CURRENCY=Fibt`). Sign-in, links, the dashboard and the checkout page all work; creating an invoice needs a reachable Fiber node (`FIBER_RPC_URL`).
+
 ### 6. Try the flow in the browser
+
+With the web app (`http://localhost:5173`):
+
+1. Click **Get started**, pick **I hire freelancers**, **I'm a freelancer** or **Both**, and sign with your wallet.
+2. As a freelancer, open **Payment links** and create a fixed-price or open-amount link. Copy it, edit it, or turn it off from the table.
+3. Open the link (`/s/<slug>`) as the company. Signed in, the payment is recorded under **Paying freelancers**. Choose Fiber or Lightning and pay the invoice; the page updates live and ends on a receipt.
+4. Switch workspaces from the account button at the top of the sidebar. **Freelancers** lists everyone you've paid, with **Pay again**.
+5. In **Settings**, add payout details (bank and CKB wallet), then **Withdraw** from **Payouts**.
+
+With the reference UI (`http://localhost:3001`):
 
 1. Enter a shop name on the start screen and click **Connect Wallet**.
 2. Pick MetaMask (or your injected wallet) and approve the one-time signature prompt.
@@ -191,6 +213,7 @@ Outside `devnet`:
 - `packages/core` (`@fiberpay/core`): Strict invoice verifier, integer FX quote engine (`CKB`, `RUSD`, `USDI`, `USDT`, `USDC`, plus custom UDTs), signed wallet auth, payment links, Lightning swap hub, and NRS withdrawal service.
 - `packages/checkout-sdk` (`@fiberpay/checkout-sdk`): Small TypeScript client for websites using `fp_dev_` or `fp_live_` Store API keys.
 - `packages/api` (`@fiberpay/api`): Dual-stack Fastify server, owner-checked REST API, SSE order stream, and the reference web UI in `packages/api/public/`.
+- `packages/web` (`@fiberpay/web`): Product web app in plain HTML/CSS/ES modules with a zero-dependency server: landing page, wallet sign-up and login, the two-workspace dashboard (links, payments, payouts, freelancers, settings), and the customer checkout at `/s/<slug>` and `/pay/<orderId>`.
 
 ## Key API Endpoints
 
@@ -203,6 +226,7 @@ Outside `devnet`:
 | `POST /api/payment-links/:slug/checkout` | Creates a live invoice when a customer enters their purchase total on `/s/<slug>` |
 | `POST /api/v1/checkout/sessions` | Server-to-server checkout creation using a Store API key (`fp_dev_` / `fp_live_`) |
 | `GET /api/orders/:id/events` | Real-time SSE stream for order and swap status updates |
+| `GET /api/payer/orders` | Payments the signed-in wallet has made, each with the payee's public profile (session auth required) |
 | `POST /api/withdrawals` | Executes a CKB Layer-1 payout (`LIVE`) or bank transfer (`LIVE` VASP or `SIMULATED`) (owner auth required) |
 | `POST /api/assets` | Whitelists a new CKB UDT (`typeScript`, `cellDeps`, decimals) (`ADMIN_API_KEY` required) |
 | `GET /api/health` | Returns live Postgres, CKB, Fiber (`0.11.0-rc2`), and LND health checks |
@@ -216,4 +240,5 @@ Outside `devnet`:
 - **Single-operator hub today:** FiberPay currently runs one operator Fiber hub and swap coordinator (replaceable via `FIBER_RPC_URL`). A permissionless multi-operator routing and swap market is protocol-level work on the roadmap.
 - **Upstream CCH and RGB++:** Upstream Fiber CCH currently handles 1:1 wrapped-BTC swaps only, so FiberPay uses the shared-hash LND hold-invoice + Fiber hold-invoice swap flow today. Native multi-asset CCH negotiation and RGB++ swap negotiation remain roadmap items.
 - **Lightning Taproot Assets:** The Lightning bridge handles standard BTC (sats) invoices via LND; Taproot Assets (`tapd`) are not wired.
-- **Clients:** The included web UI is a reference interface; a dedicated production merchant UI and mobile app are still on the roadmap.
+- **Clients:** `packages/web` is the product web app; the mobile app is still on the roadmap.
+- **Company features:** Invoices and receipts sent by email, company teams with roles, batch or scheduled payouts, and webhooks are not built yet.
